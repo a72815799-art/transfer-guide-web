@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d1d1f">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>AI 회의방</title>
+<style>
+:root{--bg:#f4f2ee;--card:#fff;--ink:#1d1d1f;--muted:#86837c;--line:#e3e0d9;
+--user:#2f5bea;--claude:#c96442;--gpt:#10a37f;--gemini:#6d4ee8;--rec:#e5483b}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--card:#1f1f22;--ink:#f2f1ee;--muted:#9a978f;--line:#333338}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;font:16px/1.55 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;overflow:hidden}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 12px 8px;display:flex;gap:6px;align-items:center}
+header h1{font-size:17px;margin:0;flex:1;white-space:nowrap}
+.hb{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:7px 10px;font:inherit;font-size:14px;min-height:38px}
+#order{font-size:12px;color:var(--muted);padding:4px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+#log{flex:1;overflow-y:auto;padding:8px 12px 12px;-webkit-overflow-scrolling:touch}
+.msg{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:9px 12px;margin:8px 0;white-space:pre-wrap;word-break:break-word}
+.msg.now{box-shadow:0 0 0 2px var(--c)}
+.who{font-weight:700;color:var(--c);font-size:13px;margin-bottom:2px}.who span{color:var(--muted);font-weight:400;margin-left:6px}
+.user{--c:var(--user)}.claude{--c:var(--claude)}.gpt{--c:var(--gpt)}.gemini{--c:var(--gemini)}
+.sys{text-align:center;color:var(--muted);font-size:13px;margin:10px 6px;white-space:pre-wrap}.err{color:var(--rec)}
+.sys a{color:var(--user)}
+footer{background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+.stage{display:flex;align-items:center;gap:14px}
+#mic{flex:none;width:76px;height:76px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font-size:30px;display:grid;place-items:center;transition:transform .15s}
+#mic.listen{background:var(--rec);color:#fff;animation:pulse 1.2s infinite}
+#mic.speak{background:var(--c,#888);color:#fff}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(229,72,59,.5)}70%{box-shadow:0 0 0 16px rgba(229,72,59,0)}100%{box-shadow:0 0 0 0 rgba(229,72,59,0)}}
+@media (prefers-reduced-motion:reduce){#mic.listen{animation:none}}
+.status{flex:1}
+#st1{font-weight:700;font-size:16px}
+#st2{font-size:13px;color:var(--muted);min-height:20px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.row{display:flex;gap:6px;margin-top:10px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;font:inherit;font-size:13px;padding:4px 10px;min-height:34px;flex:none}
+.chip.claude{color:var(--claude)}.chip.gpt{color:var(--gpt)}.chip.gemini{color:var(--gemini)}
+#typeRow{display:none}
+#typeRow.on{display:flex}
+textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;font-size:16px;background:var(--bg);color:var(--ink)}
+.send{border:0;background:var(--ink);color:var(--bg);border-radius:12px;padding:0 14px;font:inherit;font-size:15px}
+#setup{display:none;padding:20px}
+#setup.on{display:block}
+#setup input{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0 12px;background:var(--card);color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <h1>💡 AI 회의방</h1>
+  <button class="hb" id="ttsBtn" aria-label="읽어주기 켜기/끄기">🔊</button>
+  <button class="hb" id="saveBtn">회의록 저장</button>
+  <button class="hb" id="resetBtn">새 회의</button>
+</header>
+<div id="order"></div>
+<div id="log"></div>
+<div id="setup">
+  <p><b>처음 한 번만 설정이 필요해요.</b> Claude 채팅에서 받은 회의방 링크로 들어오면 자동으로 설정돼요.</p>
+  <label>서버 주소 (…/exec)<input id="apiIn" inputmode="url" autocomplete="off"></label>
+  <label>접속 코드<input id="tokIn" autocomplete="off"></label>
+  <button class="send" id="setupBtn" style="padding:10px 16px">저장</button>
+</div>
+<footer>
+  <div class="stage">
+    <button id="mic" aria-label="음성 회의 시작/멈춤">🎤</button>
+    <div class="status"><div id="st1">눌러서 음성 회의 시작</div><div id="st2">한 번 누르면 말하기 → 세 AI가 소리로 답하기 → 다시 듣기가 계속 이어져요.</div></div>
+  </div>
+  <div class="row" style="overflow-x:auto">
+    <button class="chip claude" data-m="@클로드 ">@클로드</button>
+    <button class="chip gpt" data-m="@GPT ">@GPT</button>
+    <button class="chip gemini" data-m="@제미나이 ">@제미나이</button>
+    <button class="chip" id="kbBtn">⌨️ 글로 쓰기</button>
+  </div>
+  <div class="row" id="typeRow">
+    <textarea id="input" placeholder="글로 입력 (Enter 전송)"></textarea>
+    <button class="send" id="sendBtn">보내기</button>
+  </div>
+</footer>
+<script>
+{
+const LABEL={claude:"Claude",gpt:"GPT",gemini:"Gemini",user:"성화"},ORDER=["claude","gpt","gemini"];
+const SAY={claude:"클로드",gpt:"지피티",gemini:"제미나이"};
+const ALIAS={claude:["claude","클로드","클로","크로드"],gpt:["gpt","지피티","쥐피티","챗gpt","chatgpt","챗지피티"],gemini:["gemini","제미나이","제미니","재미나이"]};
+const VOICE={claude:{pitch:1,rate:1.08},gpt:{pitch:.72,rate:1.08},gemini:{pitch:1.32,rate:1.12}};
+const $=id=>document.getElementById(id),log=$("log"),input=$("input");
+const store=(k,v)=>{try{localStorage.setItem("aim_"+k,JSON.stringify(v))}catch(e){}};
+const load=(k,d)=>{try{const v=localStorage.getItem("aim_"+k);return v?JSON.parse(v):d}catch(e){return d}};
+
+/* ---------- 설정 (링크의 # 뒤에서 자동으로 읽음) ---------- */
+let cfg=load("cfg",null);
+(function(){const h=new URLSearchParams(location.hash.slice(1));if(h.get("api")&&h.get("t")){cfg={api:h.get("api"),t:h.get("t")};store("cfg",cfg)}})();
+if(!cfg){$("setup").classList.add("on")}
+$("setupBtn").onclick=()=>{const a=$("apiIn").value.trim(),t=$("tokIn").value.trim();if(!a||!t)return;cfg={api:a,t};store("cfg",cfg);$("setup").classList.remove("on");sys("설정 완료! 🎤를 눌러 시작하세요.")};
+
+async function api(body){
+  if(!cfg)throw new Error("설정이 필요해요.");
+  const r=await fetch(cfg.api,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({token:cfg.t},body))});
+  const j=await r.json();if(j.error)throw new Error(j.error);return j}
+
+/* ---------- 대화 기록 ---------- */
+let hist=load("hist",[]),round=load("round",0),ttsOn=load("tts",true),busy=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const now=()=>{const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")};
+const scroll=()=>{log.scrollTop=log.scrollHeight};
+function bubble(h){const d=document.createElement("div");d.className="msg "+h.speaker;
+  d.innerHTML='<div class="who">'+esc(LABEL[h.speaker])+'<span>'+esc(h.time||"")+'</span></div>'+esc(h.text);log.appendChild(d);scroll();return d}
+function sys(t,err){const d=document.createElement("div");d.className="sys"+(err?" err":"");d.textContent=t;log.appendChild(d);scroll();return d}
+const rotated=()=>{const r=round%3;return ORDER.slice(r).concat(ORDER.slice(0,r))};
+function showOrder(){$("order").textContent="다음 순서: "+rotated().map(a=>LABEL[a]).join(" → ")+" · 이름을 부르면 그 AI만 답해요"}
+function targets(t){
+  const low=t.toLowerCase(),out=[];
+  (low.match(/@[^\s,.!?]+/g)||[]).forEach(m=>{const w=m.slice(1);for(const k of ORDER)if(ALIAS[k].some(a=>w.startsWith(a))&&!out.includes(k))out.push(k)});
+  if(!out.length){const first=low.replace(/^[\s"'“]+/,"").slice(0,12);for(const k of ORDER)if(ALIAS[k].some(a=>first.startsWith(a)))out.push(k)}
+  return out}
+function intro(){sys("🎤를 한 번 누르고 회의 주제를 말해 보세요.\n세 AI가 매번 순서를 바꿔 가며 소리로 답하고, 끝나면 다시 듣기 상태가 돼요.\n\"제미나이, ~\"처럼 이름을 부르면 그 AI만 답해요.\n\"회의록 저장\" · \"회의 끝\"도 말로 할 수 있어요.")}
+
+/* ---------- 상태 표시 ---------- */
+function status(a,b,mode,ai){$("st1").textContent=a;$("st2").textContent=b||"";const m=$("mic");m.className=mode||"";
+  m.style.setProperty("--c",ai?getComputedStyle(document.documentElement).getPropertyValue("--"+ai):"");
+  m.textContent=mode==="listen"?"🎙️":mode==="speak"?"⏭️":hands?"⏸️":"🎤"}
+
+/* ---------- 읽어주기 ---------- */
+let ko=[];function lv(){ko=(speechSynthesis.getVoices()||[]).filter(v=>/^ko/i.test(v.lang))}
+if(window.speechSynthesis){lv();speechSynthesis.onvoiceschanged=lv}
+function updTTS(){$("ttsBtn").textContent=ttsOn?"🔊":"🔇"}
+$("ttsBtn").onclick=()=>{ttsOn=!ttsOn;store("tts",ttsOn);if(!ttsOn)stopSpeak();updTTS()};
+const clean=t=>t.replace(/[*#>`_|~]/g,"").replace(/https?:\/\/\S+/g,"링크").replace(/\n+/g,". ");
+function chunks(t){const parts=t.match(/[^.!?。\n]+[.!?。]?/g)||[t],out=[];let cur="";
+  for(const p of parts){if((cur+p).length>180&&cur){out.push(cur);cur=p}else cur+=p}if(cur.trim())out.push(cur);return out}
+const sayQ=[];let saying=false;
+function speak(ai,text){if(!ttsOn||!window.speechSynthesis)return;sayQ.push({ai,text});pump()}
+function pump(){if(saying||!sayQ.length){checkIdle();return}
+  const {ai,text}=sayQ.shift();saying=true;status(LABEL[ai]+" 말하는 중",text,"speak",ai);
+  const list=chunks(SAY[ai]+". "+clean(text));let i=0;
+  const next=()=>{if(i>=list.length||!saying){saying=false;pump();return}
+    const u=new SpeechSynthesisUtterance(list[i++]);u.lang="ko-KR";u.pitch=VOICE[ai].pitch;u.rate=VOICE[ai].rate;
+    if(ko.length)u.voice=ko[ORDER.indexOf(ai)%ko.length];u.onend=next;u.onerror=next;speechSynthesis.speak(u)};
+  next()}
+function stopSpeak(){sayQ.length=0;saying=false;if(window.speechSynthesis)speechSynthesis.cancel()}
+function unlock(){if(window.speechSynthesis&&!window._u){window._u=1;const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}}
+
+/* ---------- 듣기 (손 안 대는 회의) ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,listening=false,hands=false,wake=null,silent=0;
+async function keepAwake(on){try{if(on&&navigator.wakeLock&&!wake)wake=await navigator.wakeLock.request("screen");if(!on&&wake){wake.release();wake=null}}catch(e){}}
+function listen(){
+  if(!hands||listening||busy||saying||sayQ.length)return;
+  rec=new SR();rec.lang="ko-KR";rec.interimResults=true;rec.continuous=false;
+  let fin="",live="";
+  rec.onresult=e=>{fin="";live="";for(const r of e.results){if(r.isFinal)fin+=r[0].transcript;else live+=r[0].transcript}status("듣는 중…",(fin+live)||"말씀하세요","listen")};
+  rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){hands=false;keepAwake(false);status("마이크 권한이 필요해요","주소창 왼쪽 자물쇠 → 권한 → 마이크 허용 후 다시 눌러 주세요");sys("마이크가 허용되지 않았어요. 주소창 왼쪽 자물쇠(또는 ⓘ) → 권한 → 마이크를 '허용'으로 바꿔 주세요.",1)}};
+  rec.onend=()=>{listening=false;const t=(fin||live).trim();
+    if(!hands){status("멈춤","🎤를 누르면 다시 시작해요");return}
+    if(t){silent=0;handleSpeech(t)}else{silent++;if(silent>=8){hands=false;keepAwake(false);status("쉬는 중","한동안 말이 없어 멈췄어요. 🎤를 누르면 이어서 해요");return}setTimeout(listen,250)}};
+  try{rec.start();listening=true;status("듣는 중…","말씀하세요","listen")}catch(e){listening=false;setTimeout(listen,600)}}
+function checkIdle(){if(!busy&&!saying&&!sayQ.length){if(hands)setTimeout(listen,350);else status("🎤를 눌러 말하기","글로 쓰려면 ⌨️ 글로 쓰기")}}
+$("mic").onclick=()=>{unlock();
+  if(saying||sayQ.length){stopSpeak();checkIdle();return}   // 말하는 중 누르면 끊고 바로 듣기
+  if(!SR){$("typeRow").classList.add("on");input.focus();sys("이 브라우저는 음성 인식을 지원하지 않아요. 크롬으로 열어 주세요. 지금은 글로 입력할 수 있어요.",1);return}
+  if(hands){hands=false;keepAwake(false);try{rec&&rec.abort()}catch(e){}listening=false;status("멈춤","🎤를 누르면 다시 시작해요");return}
+  hands=true;silent=0;keepAwake(true);listen()};
+document.addEventListener("visibilitychange",()=>{if(document.hidden){if(hands){hands=false;try{rec&&rec.abort()}catch(e){}stopSpeak();status("멈춤","화면을 벗어나서 멈췄어요. 🎤를 누르면 이어서 해요")}}else if(hands)keepAwake(true)});
+
+function handleSpeech(t){
+  if(/회의\s*(끝|종료|그만)|그만\s*할게/.test(t)){hands=false;keepAwake(false);sys("🛑 음성 회의를 멈췄어요.");status("멈춤","🎤를 누르면 다시 시작해요");return}
+  if(/회의록\s*저장/.test(t)){add({speaker:"user",text:t,time:now()});save();return}
+  send(t)}
+
+/* ---------- 보내기 ---------- */
+function add(h){hist.push(h);store("hist",hist);return bubble(h)}
+async function send(text){
+  text=text.trim();if(!text||busy)return;busy=true;$("sendBtn").disabled=true;
+  add({speaker:"user",text,time:now()});
+  try{
+    if(text==="진단"){hist.pop();store("hist",hist);const t=sys("세 AI 연결 점검 중… (30초 정도)");try{const r=await api({action:"diagnose"});t.remove();sys(r.text).style.textAlign="left"}catch(e){t.remove();sys("진단 실패: "+e.message,1)}return}
+    let order=targets(text);if(!order.length){order=rotated();round++;store("round",round)}
+    const voice=hands||ttsOn;
+    for(const ai of order){
+      const t=sys(LABEL[ai]+" 생각 중…");if(!saying)status(LABEL[ai]+" 생각 중…","","",ai);
+      try{const r=await api({action:"ask",ai,history:hist,voice});t.remove();const h={speaker:ai,text:r.text,time:now()};add(h);speak(ai,r.text)}
+      catch(e){t.remove();sys(LABEL[ai]+" 오류: "+e.message,1);speak(ai,"지금은 답을 못 했어요.")}}
+    showOrder();
+  }finally{busy=false;$("sendBtn").disabled=false;checkIdle()}}
+async function save(){if(!hist.length){sys("저장할 대화가 없어요.");return}busy=true;const t=sys("회의록 정리해서 구글 드라이브에 저장하는 중…");status("회의록 저장 중…","");
+  try{const r=await api({action:"save",history:hist});t.remove();const d=sys("");d.innerHTML='📁 저장 완료 · <a href="'+esc(r.url)+'" target="_blank" rel="noopener">회의록 열기</a> (드라이브 › AI회의방 회의록)';
+    if(ttsOn&&window.speechSynthesis){busy=false;speak("claude","회의록을 구글 드라이브에 저장했어요.")}}
+  catch(e){t.remove();sys("저장 실패: "+e.message,1)}finally{busy=false;checkIdle()}}
+
+/* ---------- 버튼 ---------- */
+$("saveBtn").onclick=()=>{unlock();save()};
+let rc=0;$("resetBtn").onclick=()=>{if(Date.now()-rc>3000){rc=Date.now();sys("한 번 더 누르면 지금 회의를 지우고 새로 시작해요. (저장 안 한 내용은 사라져요)");return}
+  stopSpeak();hist=[];round=0;store("hist",hist);store("round",0);log.innerHTML="";intro();showOrder()};
+$("kbBtn").onclick=()=>{$("typeRow").classList.toggle("on");if($("typeRow").classList.contains("on"))input.focus()};
+document.querySelectorAll(".chip[data-m]").forEach(b=>b.onclick=()=>{$("typeRow").classList.add("on");input.value=b.dataset.m+input.value.replace(/^@\S+\s*/,"");input.focus()});
+$("sendBtn").onclick=()=>{unlock();const t=input.value;input.value="";send(t)};
+input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("sendBtn").click()}});
+
+updTTS();if(hist.length)hist.forEach(bubble);else intro();showOrder();
+if(!SR)status("음성 인식 미지원 브라우저","크롬으로 열면 말로 회의할 수 있어요. 지금은 ⌨️ 글로 쓰기를 쓰세요.");
+}
+</script>
+</body>
+</html>
