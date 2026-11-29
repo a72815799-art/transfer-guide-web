@@ -124,25 +124,47 @@ function status(a,b,mode,ai){$("st1").textContent=a;$("st2").textContent=b||"";c
   m.style.setProperty("--c",ai?getComputedStyle(document.documentElement).getPropertyValue("--"+ai):"");
   m.textContent=mode==="listen"?"🎙️":mode==="speak"?"⏭️":hands?"⏸️":"🎤"}
 
-/* ---------- 읽어주기 ---------- */
-let ko=[];function lv(){ko=(speechSynthesis.getVoices()||[]).filter(v=>/^ko/i.test(v.lang))}
+/* ---------- 읽어주기 ----------
+   mode "ai": AI별로 다른 실제 목소리(OpenAI 음성, 약간의 비용) · "basic": 브라우저 기본 목소리(무료) · "off": 끔 */
+let vmode=load("vmode",ttsOn===false?"off":"ai");
+const MODE_LABEL={ai:"🔊 AI목소리",basic:"🔈 기본목소리",off:"🔇 끔"};
+function updTTS(){$("ttsBtn").textContent=MODE_LABEL[vmode]}
+$("ttsBtn").onclick=()=>{unlock();vmode={ai:"basic",basic:"off",off:"ai"}[vmode];store("vmode",vmode);if(vmode==="off")stopSpeak();updTTS();
+  if(vmode!=="off"){stopSpeak();speak("claude",vmode==="ai"?"AI 목소리로 읽어 드릴게요.":"기본 목소리로 읽어 드릴게요.")}};
+let ko=[];function lv(){const all=window.speechSynthesis?speechSynthesis.getVoices()||[]:[];
+  ko=all.filter(v=>/^ko/i.test(v.lang)).sort((a,b)=>rank(b)-rank(a))}
+function rank(v){return (/google/i.test(v.name)?3:0)+(/online|natural/i.test(v.name)?2:0)}
 if(window.speechSynthesis){lv();speechSynthesis.onvoiceschanged=lv}
-function updTTS(){$("ttsBtn").textContent=ttsOn?"🔊":"🔇"}
-$("ttsBtn").onclick=()=>{ttsOn=!ttsOn;store("tts",ttsOn);if(!ttsOn)stopSpeak();updTTS()};
 const clean=t=>t.replace(/[*#>`_|~]/g,"").replace(/https?:\/\/\S+/g,"링크").replace(/\n+/g,". ");
 function chunks(t){const parts=t.match(/[^.!?。\n]+[.!?。]?/g)||[t],out=[];let cur="";
   for(const p of parts){if((cur+p).length>180&&cur){out.push(cur);cur=p}else cur+=p}if(cur.trim())out.push(cur);return out}
-const sayQ=[];let saying=false;
-function speak(ai,text){if(!ttsOn||!window.speechSynthesis)return;sayQ.push({ai,text});pump()}
-function pump(){if(saying||!sayQ.length){checkIdle();return}
-  const {ai,text}=sayQ.shift();saying=true;status(LABEL[ai]+" 말하는 중",text,"speak",ai);
-  const list=chunks(SAY[ai]+". "+clean(text));let i=0;
-  const next=()=>{if(i>=list.length||!saying){saying=false;pump();return}
-    const u=new SpeechSynthesisUtterance(list[i++]);u.lang="ko-KR";u.pitch=VOICE[ai].pitch;u.rate=VOICE[ai].rate;
-    if(ko.length)u.voice=ko[ORDER.indexOf(ai)%ko.length];u.onend=next;u.onerror=next;speechSynthesis.speak(u)};
+const player=new Audio();player.preload="auto";
+const sayQ=[];let saying=false,gen=0,warned={};
+function warnOnce(k,msg){if(!warned[k]){warned[k]=1;sys(msg,1)}}
+function speak(ai,text){if(vmode==="off")return;
+  const item={ai,text,audio:null};
+  if(vmode==="ai")item.audio=api({action:"tts",ai,text:clean(text).slice(0,3800)}).then(r=>r.audio).catch(e=>{warnOnce("tts","AI 목소리를 못 불러와서 기본 목소리로 읽을게요. ("+e.message.slice(0,120)+")");return null});
+  sayQ.push(item);pump()}
+async function pump(){if(saying)return;if(!sayQ.length){checkIdle();return}
+  const it=sayQ.shift(),my=++gen;saying=true;status(LABEL[it.ai]+" 말하는 중",it.text,"speak",it.ai);
+  const done=()=>{if(my!==gen)return;saying=false;pump()};
+  let b64=null;if(it.audio)b64=await it.audio;if(my!==gen)return;
+  if(b64){player.onended=done;player.onerror=()=>{browserSay(it,done)};player.src="data:audio/mpeg;base64,"+b64;
+    player.play().catch(()=>{warnOnce("play","브라우저가 소리 재생을 막았어요. 화면을 한 번 누른 뒤 다시 시도해 주세요.");browserSay(it,done)})}
+  else browserSay(it,done)}
+function browserSay(it,done){
+  if(!window.speechSynthesis){done();return}
+  if(!ko.length)lv();
+  if(!ko.length)warnOnce("nokv","이 컴퓨터에 한국어 음성이 없어 기본 목소리가 어색하거나 안 나올 수 있어요. 🔊 버튼을 'AI목소리'로 두면 잘 들려요.");
+  const list=chunks(SAY[it.ai]+". "+clean(it.text));let i=0;
+  const next=()=>{if(i>=list.length){done();return}
+    const u=new SpeechSynthesisUtterance(list[i++]);u.lang="ko-KR";u.pitch=VOICE[it.ai].pitch;u.rate=VOICE[it.ai].rate;
+    if(ko.length)u.voice=ko[0];window._u8=u;u.onend=next;u.onerror=e=>{if(e.error&&e.error!=="interrupted"&&e.error!=="canceled")warnOnce("tse","기본 목소리 오류: "+e.error);next()};speechSynthesis.speak(u)};
   next()}
-function stopSpeak(){sayQ.length=0;saying=false;if(window.speechSynthesis)speechSynthesis.cancel()}
-function unlock(){if(window.speechSynthesis&&!window._u){window._u=1;const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}}
+function stopSpeak(){sayQ.length=0;saying=false;gen++;try{player.pause()}catch(e){}if(window.speechSynthesis)speechSynthesis.cancel()}
+function unlock(){if(window._u)return;window._u=1;
+  try{player.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";player.play().catch(()=>{})}catch(e){}
+  if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}}
 
 /* ---------- 듣기 (손 안 대는 회의) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -179,7 +201,7 @@ async function send(text){
   try{
     if(text==="진단"){hist.pop();store("hist",hist);const t=sys("세 AI 연결 점검 중… (30초 정도)");try{const r=await api({action:"diagnose"});t.remove();sys(r.text).style.textAlign="left"}catch(e){t.remove();sys("진단 실패: "+e.message,1)}return}
     let order=targets(text);if(!order.length){order=rotated();round++;store("round",round)}
-    const voice=hands||ttsOn;
+    const voice=hands||vmode!=="off";
     for(const ai of order){
       const t=sys(LABEL[ai]+" 생각 중…");if(!saying)status(LABEL[ai]+" 생각 중…","","",ai);
       try{const r=await api({action:"ask",ai,history:hist,voice});t.remove();const h={speaker:ai,text:r.text,time:now()};add(h);speak(ai,r.text)}
@@ -188,7 +210,7 @@ async function send(text){
   }finally{busy=false;$("sendBtn").disabled=false;checkIdle()}}
 async function save(){if(!hist.length){sys("저장할 대화가 없어요.");return}busy=true;const t=sys("회의록 정리해서 구글 드라이브에 저장하는 중…");status("회의록 저장 중…","");
   try{const r=await api({action:"save",history:hist});t.remove();const d=sys("");if(/^https:/.test(r.url))d.innerHTML='📁 저장 완료 · <a href="'+esc(r.url)+'" target="_blank" rel="noopener">회의록 열기</a> (드라이브 › AI회의방 회의록)';else d.textContent="📁 저장 완료: "+r.url;
-    if(ttsOn&&window.speechSynthesis){busy=false;speak("claude","회의록을 저장했어요.")}}
+    busy=false;speak("claude","회의록을 저장했어요.")}
   catch(e){t.remove();sys("저장 실패: "+e.message,1)}finally{busy=false;checkIdle()}}
 
 /* ---------- 버튼 ---------- */
