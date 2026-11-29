@@ -93,6 +93,7 @@ const load=(k,d)=>{try{const v=localStorage.getItem("aim_"+k);return v?JSON.pars
 /* ---------- 설정 (링크의 # 뒤에서 자동으로 읽음) ---------- */
 let cfg=load("cfg",null);
 (function(){const h=new URLSearchParams(location.hash.slice(1));if(h.get("api")&&h.get("t")){cfg={api:h.get("api"),t:h.get("t")};store("cfg",cfg)}})();
+if(!cfg&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))cfg={api:"/api/rpc",t:"local"};  // PC 테스트 모드
 if(!cfg){$("setup").classList.add("on")}
 $("setupBtn").onclick=()=>{const a=$("apiIn").value.trim(),t=$("tokIn").value.trim();if(!a||!t)return;cfg={api:a,t};store("cfg",cfg);$("setup").classList.remove("on");sys("설정 완료! 🎤를 눌러 시작하세요.")};
 
@@ -186,8 +187,8 @@ async function send(text){
     showOrder();
   }finally{busy=false;$("sendBtn").disabled=false;checkIdle()}}
 async function save(){if(!hist.length){sys("저장할 대화가 없어요.");return}busy=true;const t=sys("회의록 정리해서 구글 드라이브에 저장하는 중…");status("회의록 저장 중…","");
-  try{const r=await api({action:"save",history:hist});t.remove();const d=sys("");d.innerHTML='📁 저장 완료 · <a href="'+esc(r.url)+'" target="_blank" rel="noopener">회의록 열기</a> (드라이브 › AI회의방 회의록)';
-    if(ttsOn&&window.speechSynthesis){busy=false;speak("claude","회의록을 구글 드라이브에 저장했어요.")}}
+  try{const r=await api({action:"save",history:hist});t.remove();const d=sys("");if(/^https:/.test(r.url))d.innerHTML='📁 저장 완료 · <a href="'+esc(r.url)+'" target="_blank" rel="noopener">회의록 열기</a> (드라이브 › AI회의방 회의록)';else d.textContent="📁 저장 완료: "+r.url;
+    if(ttsOn&&window.speechSynthesis){busy=false;speak("claude","회의록을 저장했어요.")}}
   catch(e){t.remove();sys("저장 실패: "+e.message,1)}finally{busy=false;checkIdle()}}
 
 /* ---------- 버튼 ---------- */
