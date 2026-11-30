@@ -12,6 +12,8 @@
 
   /* ---------- 화면 표시 ---------- */
   let meeting = null;
+  let subsInfo = null; // PC 구독 모드 설정(M2.4) — 금액 줄에 "Claude 구독 · …"
+  const lastVia = {}; // 회사 → 마지막 답이 실제로 온 길(sub/api)
   const scroll = () => { log.scrollTop = log.scrollHeight; };
   const ui = {
     bubble(h) {
@@ -41,12 +43,18 @@
       m.setAttribute("aria-label", phase === "speak" || phase === "think" ? "끊고 바로 말하기" : phase === "listen" ? "듣기 멈춤" : "음성 회의 시작");
     },
     order(t) { $("order").textContent = t; },
+    via(ai, v, fellBack) { // 실제로 답한 방법을 금액 줄에(처음 쓰는 사람 점검: API로 넘어가도 '구독'으로 보였음)
+      if (!isPC) return;
+      lastVia[ai] = v === "api" && fellBack ? "fallback" : v; // 검색처럼 원래 API로 가는 답은 '구독 도구가 안 됨'이 아님(Codex M2.4 2회 B4)
+      if (v === "sub") refreshSubs(); else if (ui.cost) ui.cost(meeting.state.cost); // 구독이면 오늘 횟수도 바로(Codex M2.4 테스트 U1)
+    },
     cost(c) { // 화면 위 금액(M2.3): 이 회의 ○원 / 회의 상한 · 이번 달 ○원 / 월 상한
       const el = $("costLine"); if (!el) return;
-      if (!c) { el.textContent = ""; return; }
+      if (!c) { el.textContent = subsInfo ? "💰 " + subsText(subsInfo) : ""; return; }
       const w = n => Math.round(Number(n) || 0).toLocaleString();
       el.textContent = "💰 이 회의 " + w(c.chat_krw) + "원" + (c.chat_cap_krw !== undefined ? " / " + w(c.chat_cap_krw) + "원" : "")
-        + " · 이번 달 " + w(c.month_krw) + "원 / " + w(c.cap_krw) + "원 (가격표로 셈한 추정)"; // 실제 청구와 조금 다를 수 있음(Codex M2.3 1회 #9)
+        + " · 이번 달 " + w(c.month_krw) + "원 / " + w(c.cap_krw) + "원 (가격표로 셈한 추정)" // 실제 청구와 조금 다를 수 있음(Codex M2.3 1회 #9)
+        + (subsInfo ? " · " + subsText(subsInfo) : "");
     },
     saved(r) {
       const d = ui.sys("");
@@ -217,8 +225,61 @@
       sel.value = meeting.state.voices[ai] || DEFAULT_VOICES[ai];
     }
     $("webSet").style.display = isPC ? "none" : "";
+    $("subSet").style.display = isPC ? "" : "none"; $("subWeb").style.display = isPC ? "none" : "";
+    if (isPC) { const g = subsGen; R.api({ action: "subs.get" }, {}).then(r => { if (r && !r.error && g === subsGen) fillSubs(r); }).catch(() => {}); }
     $("cfgInfo").textContent = cfg ? "연결됨 (" + cfg.api.replace(/^(https:\/\/[^/]+\/macros\/s\/.{6}).*$/, "$1…") + ")" : "연결 안 됨";
   }
+  /* ---------- PC 구독 모드(M2.4) ---------- */
+  const PLAN = { auto: "자동", sub: "구독", api: "API" };
+  function subsText(r) { // 금액 줄 뒤: "Claude 구독 · Gemini 무료(오늘 12번) · GPT API"
+    if (!r || !r.mode) return "";
+    return L.ORDER.map(ai => {
+      const m = (r.effective || r.mode)[ai], n = ((r.usage_today || {})[ai] || {}).ok || 0;
+      const word = m === "api" ? "API" : lastVia[ai] === "fallback" ? "API(방금 답 — 구독 도구가 안 됨)" : ai === "gemini" ? "무료" : "구독";
+      return L.LABEL[ai] + " " + word + (m !== "api" && n ? "(오늘 " + n + "번" + (ai === "gemini" ? ", 구글이 세는 요청은 더 많을 수 있음" : "") + ")" : "");
+    }).join(" · ");
+  }
+  let subsRefreshing = null, subsAgain = false, subsForm = null, subsGen = 0; // subsGen: 저장할 때마다 +1 — 저장 전에 보낸 읽기가 늦게 와도 덮지 않게(Codex M2.4 2회 #8)
+  function refreshSubs() { // 금액 줄의 횟수만 새로 읽음(설정 폼은 건드리지 않음). 읽는 중에 또 오면 끝난 뒤 한 번 더(Codex M2.4 1회 #8)
+    if (subsRefreshing) { subsAgain = true; return subsRefreshing; }
+    const g = subsGen;
+    subsRefreshing = R.api({ action: "subs.get" }, {}).then(r => { if (r && !r.error && g === subsGen) showSubs(r); }).catch(() => {})
+      .finally(() => { subsRefreshing = null; if (subsAgain) { subsAgain = false; refreshSubs(); } });
+    return subsRefreshing;
+  }
+  function showSubs(r) { subsInfo = r; if (ui.cost) ui.cost(meeting.state.cost); }
+  function fillSubs(r) { // 설정 창을 열 때·저장 뒤에만 폼을 채움
+    showSubs(r);
+    subsForm = {};
+    L.ORDER.forEach(ai => {
+      const v = ai === "gpt" && !(r.chosen || {}).gpt ? "default" : r.mode[ai]; // GPT를 직접 고르지 않았으면 '기본'(날짜에 따라 바뀜)
+      $("s_" + ai).value = v; subsForm[ai] = v;
+    });
+    $("gptApiFrom").value = r.gpt_api_from || ""; subsForm.date = $("gptApiFrom").value;
+  }
+  $("subSave").onclick = async () => {
+    const mode = {}; L.ORDER.forEach(ai => { if (!subsForm || $("s_" + ai).value !== subsForm[ai]) mode[ai] = $("s_" + ai).value; }); // 바꾼 회사만(GPT 기본값이 굳지 않게, Codex M2.4 1회 #7)
+    const d = $("gptApiFrom").value, args = { mode };
+    if (d && (!subsForm || d !== subsForm.date)) args.gpt_api_from = d;
+    const g = ++subsGen;
+    $("subSave").disabled = true; // 저장 중에 또 누르지 않게(Codex M2.4 3회 B)
+    const r = await R.api({ action: "subs.set", args }, {}).catch(e => ({ error: e.message })).finally(() => { $("subSave").disabled = false; });
+    if (g !== subsGen) return; // 뒤에 누른 저장이 이미 화면을 바꿈 — 옛 응답은 아무것도 바꾸지 않음
+    if (r && !r.error) { fillSubs(r); $("subResult").textContent = "저장했어요: " + L.ORDER.map(ai => L.LABEL[ai] + " " + PLAN[r.mode[ai]]).join(" · ") + (d ? "" : " (날짜 칸이 비어 있어 날짜는 그대로)"); }
+    else { $("subResult").textContent = "저장하지 못했어요: " + ((r && r.error) || ""); refreshSubs(); } // 저장 전 읽기는 버렸으니 서버 값을 다시 읽어 금액 줄을 채움(Codex M2.4 4회 B)
+  };
+  let subChecking = false;
+  $("subCheck").onclick = async () => {
+    if (subChecking) return; // 두 번 빨리 눌러도 한 번만(U14)
+    subChecking = true; $("subCheck").disabled = true; $("subResult").textContent = "도구 확인 중… (AI에게 묻지 않아요, 0원)";
+    try {
+      const r = await R.api({ action: "subs.status" }, {});
+      if (r.error) throw new Error(r.error);
+      $("subResult").textContent = L.ORDER.map(ai => { const t = r.tools[ai] || {}; return (t.installed ? "✅ " : "❌ ") + L.LABEL[ai] + ": " + (t.text || ""); }).join(" / ")
+        + " (AI에게 묻지 않고 설치·로그인만 확인했어요, 0원)";
+    } catch (e) { $("subResult").textContent = "확인하지 못했어요: " + e.message; }
+    finally { subChecking = false; $("subCheck").disabled = false; }
+  };
   $("setBtn").onclick = () => { fillSettings(); $("setPanel").classList.add("on"); };
   $("setClose").onclick = () => $("setPanel").classList.remove("on");
   $("prefsSave").onclick = async () => {
@@ -299,11 +360,20 @@
   /* ---------- 시작 ---------- */
   async function hello() {
     try {
+      const pingGen = subsGen; // ping 도중 ⚙️ 저장을 하면 ping의 옛 설정으로 금액 줄을 되돌리지 않게(Codex M2.4 3회 #8)
       const r = await api({ action: "ping" }, {});
       if (r.error) { ui.sys("서버 연결 문제: " + r.error, true); return; }
       if (r.userName) { store.set("user", r.userName); meeting.setUserLabel(r.userName); }
       if (r.nameMissing) ui.sys("⚠️ .env 파일에 USER_NAME(내 이름)이 비어 있어요. 회의록에 '사용자'로 적혀요.", true);
       if (r.missing && r.missing.length) ui.sys("⚠️ 키가 비어 있어요: " + r.missing.join(", ") + " — 그 AI는 답을 못 해요.", true);
+      if (r.missingSub && r.missingSub.length) ui.sys("ℹ️ API 키가 없는 AI(" + r.missingSub.join(", ") + ")는 구독 도구로만 불러요. 검색·AI 목소리는 API 키가 필요해요.");
+      if (r.subs) {
+        if (pingGen === subsGen) showSubs(r.subs);
+        if (r.subs.gpt_notice) { // 날짜가 지나 GPT 기본이 API로 바뀜 — 한 번만 알림(U6·U20)
+          ui.sys("ℹ️ 오늘부터 GPT는 API로 불러요(" + r.subs.gpt_api_from + "부터). ⚙️ 'AI 부르는 방법'에서 바꿀 수 있어요.", true);
+          R.api({ action: "subs.set", args: { notice_seen: "gpt_api" } }, {}).catch(() => {});
+        }
+      }
     } catch (e) { ui.sys("서버 연결 문제: " + e.message, true); }
   }
   meeting.init();

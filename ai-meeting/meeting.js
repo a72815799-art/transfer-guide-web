@@ -600,6 +600,8 @@
           }
           ui.removeSys(h);
           if (rid !== S.rid) return answers; // 끊긴 뒤 늦게 온 답은 버림
+          if (r && r.notice) ui.sys("ℹ️ " + r.notice); // PC 구독 도구가 안 돼 API로 넘김(M2.4) — 받아들인 답의 안내만(Codex M2.4 테스트 U21)
+          if (r && r.via && ui.via) ui.via(ai, r.via, !!r.notice); // 받아들인 답만 금액 줄에(Codex M2.4 2회 B4: 중지한 옛 답이 금액 줄을 바꿈)
           if (!r || r.error) {
             ui.sys("⚠️ " + ((r && r.error) || L.LABEL[ai] + " 오류") + (r && r.detail ? "\n(" + r.detail.slice(0, 200) + ")" : ""), true);
             if (voice && vgen === S.vgen) speak(ai, (r && r.say) || L.SAY[ai] + "는 답을 못 했어요.", rid); // 글로 요청한 답의 실패는 읽지 않음(Codex M2.1 1회 #4)

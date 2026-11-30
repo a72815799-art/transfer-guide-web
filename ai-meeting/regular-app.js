@@ -379,7 +379,7 @@
     const box = document.getElementById("est");
     if (!still() || !box || !here("#/meeting/" + m.id)) return; // 그 사이 다른 화면으로 갔음(돌아왔어도 옛 응답은 버림)
     box.innerHTML = `<h2>③ 예상 비용</h2>
-      <div class="big">${G.won(e.low_krw)} ~ ${G.won(e.high_krw)}</div>
+      <div class="big">${G.won(e.low_krw)} ~ ${G.won(e.high_krw)}</div>${e.sub_api_max_krw ? `<div class="m">구독 도구로 부르는 차례는 0원으로 셈 — 도구가 안 돼 API로 넘어가면 최대 ${G.won(e.sub_api_max_krw)} 더(차례마다 상한 확인)</div>` : ""}
       <p class="muted">AI가 멈춰 대체 모델까지 부르는 가장 나쁜 경우: 약 ${G.won(e.worst_krw)} — 이번 달 상한을 넘으면 회의 중간에 멈추고, 상한을 올린 뒤 이어서 할 수 있어요.</p>
       ${e.context_dropped ? `<p class="err">배경 자료가 많아 다음 ${esc(e.context_dropped)}개는 AI에게 보내지 않아요: ${(e.context_dropped_titles || []).map(esc).join(", ")}</p>` : ""}
       <p class="muted">AI 호출 약 ${esc(e.calls)}번 (재시도·추가 반론 최대치 포함) · 이번 달 지금까지 ${G.won(e.month_spent_krw)} / 상한 ${G.won(e.cap_krw)}</p>
@@ -474,7 +474,7 @@
         ${(d.rules || []).length ? `<h3>규칙</h3><ul>${d.rules.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
         ${Object.keys(d.round_instructions || {}).length ? `<h3>라운드별 지시</h3><ul>${Object.keys(d.round_instructions).sort().map(k => `<li>${esc(k)}라운드: ${esc(d.round_instructions[k])}</li>`).join("")}</ul>` : ""}
         <details><summary class="muted">배경 보기</summary><p style="white-space:pre-wrap">${esc(d.background || "")}</p></details>
-        <h3>예상 비용</h3><div class="big">${G.won(e.low_krw)} ~ ${G.won(e.high_krw)}</div>
+        <h3>예상 비용</h3><div class="big">${G.won(e.low_krw)} ~ ${G.won(e.high_krw)}</div>${e.sub_api_max_krw ? `<div class="m">구독 도구로 부르는 차례는 0원으로 셈 — 도구가 안 돼 API로 넘어가면 최대 ${G.won(e.sub_api_max_krw)} 더(차례마다 상한 확인)</div>` : ""}
         <p class="muted">가장 나쁜 경우 약 ${G.won(e.worst_krw)} · 이번 달 남은 상한 ${G.won(r.cap_left_krw)}${e.price_estimated ? " · 가격표는 추정값" : ""}</p>
         <p class="muted">이 회의 자료를 받는 곳: ${e.recipients.map(esc).join(", ")}</p>
         ${e.allowed ? "" : `<p class="err">이번 회의 최대 비용을 더하면 이번 달 상한을 넘어요. <a href="#/home">첫 화면에서 상한 바꾸기</a></p>`}
@@ -515,6 +515,7 @@
     const cites = (t.citations || []).map(c => G.safeUrl(c.url) ? `<a href="${esc(G.safeUrl(c.url))}" target="_blank" rel="noopener noreferrer">${esc(c.title || c.url)}</a>` : "").filter(Boolean);
     return `<div class="turn ${esc(t.provider)} ${t.ok ? "" : "fail"}">
       <div class="who">${esc(G.LABEL[t.provider] || t.provider)} <span class="muted">· ${esc(t.role)} · ${esc(G.KIND[t.kind] || t.kind)}</span></div>
+      ${t.ok && t.via === "sub" ? `<span class="pill">구독</span>` : ""}${t.ok && t.sub_notice ? `<div class="flag">ℹ️ ${esc(t.sub_notice)}</div>` : ""}
       ${t.ok && t.fallback ? `<div class="flag">⚠️ ${esc(t.fallback.wanted)}을(를) 못 써서 ${esc(t.fallback.used)}로 대신 답함 — 이유: ${esc(t.fallback.reason_text || "")}</div>` : ""}
       <div class="muted">${t.ok ? `${esc(t.model || "")} · ${t.cost_krw != null ? G.won(t.cost_krw) : "비용 미확정"}${t.verdict ? " · 판단: " + esc(t.verdict) : ""}${t.search_failed ? " · 검색 실패(검색 없이 답함)" : ""}${t.complete === false ? " · ⚠️ 길이 한도에서 잘림" : ""}` : ""}</div>
       <div class="txt">${t.ok ? G.linkify(t.text) : '<span class="err">' + esc(t.error || "실패") + "</span>"}</div>
