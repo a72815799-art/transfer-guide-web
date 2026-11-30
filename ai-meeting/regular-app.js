@@ -80,6 +80,7 @@
         <div class="card"><h2>확인할 실험</h2>${hm.experiments_to_check.length ? `<ul class="list">${hm.experiments_to_check.map(x => `<li><a href="#/series/${esc(x.series_id)}">${esc(x.series_title)}</a> · ${esc(x.what)} <span class="pill warn">확인일 ${esc(x.check_date)}</span></li>`).join("")}</ul>` : '<p class="muted">확인 날짜가 된 실험이 없어요.</p>'}</div>
         <div class="card"><h2>이번 달 비용 (${esc(hm.month)})</h2>
           <div class="big">${G.won(hm.month_spent_krw)} <span class="muted">/ 상한 ${G.won(hm.cap_krw)}</span></div>
+          ${hm.chat_month_krw !== undefined ? `<p class="muted">그중 채팅 회의 ${G.won(hm.chat_month_krw)} (가격표로 계산한 추정)</p>` : ""}
           <div style="height:8px;background:var(--line);border-radius:4px;margin:8px 0"><div style="height:8px;width:${pct}%;background:${pct >= 90 ? "var(--bad)" : "var(--accent)"};border-radius:4px"></div></div>
           <label for="cap">월 상한 바꾸기(원)</label>
           <div class="row"><input id="cap" type="number" min="0" step="1000" value="${esc(hm.cap_krw)}" style="max-width:160px"><button id="capSave">바꾸기</button></div>
@@ -414,6 +415,13 @@
       catch (e) { toast("이 브라우저는 붙여넣기 버튼을 막았어요. 글 상자를 길게 눌러 붙여 넣으세요."); box.focus(); }
     };
     box.addEventListener("input", () => { document.getElementById("dResult").innerHTML = ""; }); // 글이 바뀌면 옛 확인은 무효
+    const draft = R.store.get("design_draft", null); // 채팅의 ⭐ 카드로 만든 설계서(M2.3) → 붙여 넣기 없이 바로 확인
+    if (draft && draft.text) {
+      R.store.set("design_draft", null);
+      R.store.set("design_link_pending", { text: draft.text, chat_id: draft.chat_id, cards: draft.cards || [] });
+      box.value = draft.text;
+      setTimeout(() => { const b = document.getElementById("dCheck"); if (b && box.value === draft.text) b.click(); }, 0);
+    }
     const pending = R.store.get("design_pending", null); // 시작을 누른 뒤 끊겼던 설계서 → 같은 요청 번호로 이어 감
     if (pending && pending.text && !box.value) {
       box.value = pending.text;
@@ -487,6 +495,11 @@
         const res = await call("design.start", { text: checkedText, request_id: reqId, target_version: r.target && !r.resume ? r.target.version : undefined });
         R.store.set("design_pending", null);
         designText = "";
+        const lp = R.store.get("design_link_pending", null); // 채팅 카드에 이 회의를 연결(결과가 나오면 카드에 '회의함: 결론 한 줄')
+        if (lp && lp.text === checkedText && res.meeting && res.meeting.id) {
+          R.store.set("design_links", R.store.get("design_links", []).concat([{ chat_id: lp.chat_id, cards: lp.cards, meeting_id: res.meeting.id }]).slice(-50));
+          R.store.set("design_link_pending", null);
+        }
         if (!still()) { toast("설계서 회의를 만들었어요. 첫 화면의 회의 목록에서 열 수 있어요."); return; }
         if (res.budget_blocked) toast(res.budget_blocked + " — 회의는 만들어 두었어요. 상한을 바꾼 뒤 회의 화면에서 시작하세요."); // (Codex M1.1 4회 #1)
         location.hash = "#/meeting/" + res.meeting.id;

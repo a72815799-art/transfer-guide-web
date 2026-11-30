@@ -20,7 +20,7 @@
       const name = meeting ? meeting.label(h.speaker) : (L.LABEL[h.speaker] || "나");
       d.innerHTML = '<div class="who">' + esc(name || "") + "<span>" + esc(h.time || "") + "</span></div>";
       const body = document.createElement("div"); body.className = "md";
-      renderMd(body, h.text); // M2.2: 굵게·표·목록·링크 — 요소를 직접 만들고 글자는 textContent로만(HTML 끼워 넣기 없음)
+      renderMd(body, h.view || h.text); // view: 아이디어 카드 답의 화면용 글(M2.3) // M2.2: 굵게·표·목록·링크 — 요소를 직접 만들고 글자는 textContent로만(HTML 끼워 넣기 없음)
       d.appendChild(body);
       if ((h.sources && h.sources.length) || h.note) renderSources(d, h.sources || [], h.note);
       log.appendChild(d); scroll(); return d;
@@ -41,6 +41,13 @@
       m.setAttribute("aria-label", phase === "speak" || phase === "think" ? "끊고 바로 말하기" : phase === "listen" ? "듣기 멈춤" : "음성 회의 시작");
     },
     order(t) { $("order").textContent = t; },
+    cost(c) { // 화면 위 금액(M2.3): 이 회의 ○원 / 회의 상한 · 이번 달 ○원 / 월 상한
+      const el = $("costLine"); if (!el) return;
+      if (!c) { el.textContent = ""; return; }
+      const w = n => Math.round(Number(n) || 0).toLocaleString();
+      el.textContent = "💰 이 회의 " + w(c.chat_krw) + "원" + (c.chat_cap_krw !== undefined ? " / " + w(c.chat_cap_krw) + "원" : "")
+        + " · 이번 달 " + w(c.month_krw) + "원 / " + w(c.cap_krw) + "원 (가격표로 셈한 추정)"; // 실제 청구와 조금 다를 수 있음(Codex M2.3 1회 #9)
+    },
     saved(r) {
       const d = ui.sys("");
       if (r.url && /^https:\/\//.test(r.url)) d.innerHTML = '📁 저장 완료 · <a href="' + esc(r.url) + '" target="_blank" rel="noopener">회의록 열기</a> (드라이브 › AI회의방 회의록)';
@@ -55,10 +62,89 @@
       bubble.appendChild(s);
     },
     textMode() { $("typeRow").classList.add("on"); input.focus(); },
+    board(b, open) { renderBoard(b, open); },
+    designReady(draft) { // 설계서 초안 → 정기 회의 확인 화면(붙여 넣기 없이)
+      const d = ui.sys("");
+      d.appendChild(document.createTextNode("📋 설계서 초안을 만들었어요. "));
+      const a = document.createElement("a"); a.href = "regular.html#/design"; a.textContent = "설계서 확인 화면 열기"; d.appendChild(a);
+      if (!(meeting && meeting.state.hands)) setTimeout(() => { location.href = "regular.html#/design"; }, 900); // 음성 회의 중이 아니면 바로 넘어감
+    },
     intro() {
-      ui.sys("🎤를 한 번 누르고 회의 주제를 말해 보세요.\n세 AI가 매번 순서를 바꿔 가며 소리로 답하고, 끝나면 다시 듣기 상태가 돼요.\n\"제미나이, ~\"처럼 이름을 부르면 그 AI만 답해요.\n\"회의록 저장\" · \"회의 끝\"도 말로 할 수 있어요. AI가 말할 때 🎤를 누르면 끊고 바로 말할 수 있어요.");
+      ui.sys("🎤를 한 번 누르고 회의 주제를 말해 보세요.\n평소엔 담당 AI(기본 Claude) 한 명이 답하고, 몇 번마다 다른 두 AI가 반론해요. 셋 다 들으려면 \"다들 어때?\"\n\"제미나이, ~\"처럼 이름을 부르면 그 AI가 이어서 맡아요.\n💡 아이디어를 누르면 세 AI가 3바퀴로 아이디어를 모아 📋 보드에 카드로 붙여요(⭐ → 🔍 파 봐 → 📋 설계서).\n\"회의록 저장\" · \"회의 끝\"도 말로 할 수 있어요. AI가 말할 때 🎤를 누르면 끊고 바로 말할 수 있어요.");
     },
   };
+
+  /* ---------- 아이디어 보드(M2.3 4단계) — 글자는 textContent로만 ---------- */
+  const picked = new Set(); // 합치기·설계서용으로 고른 카드
+  let boardOpen = false;
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const btn = (text, title, fn) => { const b = el("button", "", text); if (title) { b.title = title; b.setAttribute("aria-label", title); } b.onclick = fn; return b; };
+  function renderBoard(b, open) {
+    const box = $("board"), body = $("bBody");
+    if (!box || !b) return;
+    if (open) boardOpen = true;
+    const live = b.cards.filter(c => !c.dropped), dropped = b.cards.filter(c => c.dropped);
+    [...picked].forEach(id => { if (!live.some(c => c.id === id)) picked.delete(id); }); // 고른 카드는 id로(두 창 합침으로 번호가 바뀌어도 — Codex M2.3 1회 #4)
+    const pickedNums = () => [...picked].map(id => (live.find(c => c.id === id) || {}).n).filter(n => n);
+    box.className = (b.cards.length > 0 || boardOpen ? "has" : "") + (boardOpen ? " open" : "");
+    if (!b.cards.length && !boardOpen) return; // 카드가 없으면 칸을 숨김
+    const stars = live.filter(c => c.star).length;
+    $("bHead").textContent = "📋 보드 " + live.length + "개" + (stars ? " · ⭐ " + stars : "") + (window.innerWidth < 900 ? (boardOpen ? " ▴ 접기" : " ▾ 펼치기") : "");
+    $("bHead").setAttribute("aria-expanded", boardOpen ? "true" : "false");
+    body.textContent = "";
+    if (!live.length) body.appendChild(el("div", "m", "아직 카드가 없어요. 💡 아이디어를 누르거나 '이거 보드에 올려'라고 해 보세요."));
+    const bar = el("div", "bbar");
+    if (picked.size === 2) bar.appendChild(btn("🔗 고른 2개 합치기", "고른 두 카드 합치기", () => { const n = pickedNums(); picked.clear(); meeting.boardButton("merge", n); }));
+    if (picked.size) bar.appendChild(btn("📋 고른 " + picked.size + "개로 설계서", "고른 카드로 설계서 만들기", () => { const n = pickedNums(); picked.clear(); meeting.boardButton("design", n); }));
+    else if (stars) bar.appendChild(btn("📋 ⭐ " + stars + "개로 설계서 만들기", "별표 카드로 설계서 만들기", () => meeting.boardButton("design", [])));
+    if (picked.size || stars) body.appendChild(bar);
+    live.slice().sort((x, y) => (y.star - x.star) || ((y.total || 0) - (x.total || 0)) || (x.n - y.n)).forEach(c => {
+      const d = el("div", "bcard " + (c.by || "") + (c.star ? " star" : ""));
+      const top = el("div", "t", "#" + c.n + " " + (c.star ? "⭐ " : "") + c.name);
+      d.appendChild(top);
+      d.appendChild(el("div", "m", [L.LABEL[c.by] || "", c.total ? "점수 " + c.total + "/25" : "", c.from ? c.from.map(n => "#" + n).join("+") + " 합침" : ""].filter(Boolean).join(" · ")));
+      if (c.who) d.appendChild(el("div", "", c.who));
+      const tags = [c.verdict && "🔍 " + c.verdict, c.design && "📋 설계서: " + c.design, c.result && "📅 회의함: " + c.result, c.meeting && !c.result && "📅 정기 회의 진행 중"].filter(Boolean);
+      tags.forEach(t => d.appendChild(el("span", "tag", t)));
+      if (c.now || c.first || c.s || c.deep) {
+        const det = el("details"); det.appendChild(el("summary", "", "자세히"));
+        if (c.now) det.appendChild(el("div", "m", "지금: " + c.now));
+        if (c.first) det.appendChild(el("div", "m", "첫 버전: " + c.first));
+        if (c.s) det.appendChild(el("div", "m", "점수(돈·일반AI대비·혼자제작·싸게확인·조건): " + c.s.join("·")));
+        if (c.deep) { const md = el("div", "md"); renderMd(md, c.deep); det.appendChild(md); }
+        d.appendChild(det);
+      }
+      const acts = el("div", "acts");
+      acts.appendChild(btn(c.star ? "⭐ 빼기" : "☆ 별표", c.n + "번 별표", () => meeting.boardButton("star", [c.n])));
+      acts.appendChild(btn("🔍 파 봐", c.n + "번 깊게 파기", () => meeting.boardButton("deep", [c.n])));
+      acts.appendChild(btn(picked.has(c.id) ? "✓ 고름" : "고르기", c.n + "번 고르기(합치기·설계서)", () => { picked.has(c.id) ? picked.delete(c.id) : picked.add(c.id); renderBoard(meeting.state.board); }));
+      acts.appendChild(btn("🗑", c.n + "번 버리기", () => meeting.boardButton("drop", [c.n])));
+      d.appendChild(acts);
+      body.appendChild(d);
+    });
+    if (dropped.length) {
+      const det = el("details"); det.appendChild(el("summary", "", "버린 카드 " + dropped.length + "개"));
+      dropped.forEach(c => { const r = el("div", "bbar"); r.appendChild(el("span", "m", "#" + c.n + " " + c.name)); r.appendChild(btn("↩ 되살리기", c.n + "번 되살리기", () => meeting.boardButton("undrop", [c.n]))); det.appendChild(r); });
+      body.appendChild(det);
+    }
+    // 다른 기기(PC·휴대폰)에서 만든 보드 열기(T23 — Codex M2.3 1회 #8)
+    const other = el("details", "other"); other.appendChild(el("summary", "", "📥 다른 기기에서 만든 보드 열기"));
+    other.ontoggle = () => {
+      if (!other.open || other._loaded) return;
+      other._loaded = true;
+      const list = el("div", "m", "불러오는 중…"); other.appendChild(list);
+      meeting.listBoards().then(rows => {
+        list.textContent = rows.length ? "" : "다른 보드가 없어요.";
+        rows.forEach(x => {
+          const r = el("div", "bbar");
+          r.appendChild(el("span", "m", String(x.updated || "").slice(0, 16) + " · 카드 " + x.count + "개"));
+          r.appendChild(btn("열기", x.updated + " 보드 열기", () => meeting.openBoard(x.id)));
+          list.appendChild(r);
+        });
+      }).catch(e => { list.textContent = "목록을 못 읽었어요: " + ((e && e.message) || e); other._loaded = false; });
+    };
+    body.appendChild(other);
+  }
 
   /* ---------- 소리·화면 꺼짐 방지 (media.js) ---------- */
   const media = window.AIM_MEDIA.createMedia({
@@ -96,6 +182,13 @@
     input.value = b.dataset.m + input.value.replace(/^@\S+\s*/, "");
     input.focus();
   });
+  $("bHead").onclick = () => { boardOpen = !boardOpen; renderBoard(meeting.state.board); };
+  $("boardBtn").onclick = () => { boardOpen = true; renderBoard(meeting.state.board, true); if (window.innerWidth < 900) $("board").scrollIntoView({ block: "start" }); };
+  $("ideaBtn").onclick = () => { // 💡: 적어 둔 글이 있으면 그 주제로, 없으면 최근 대화로
+    unlock(); const t = input.value.trim(); input.value = "";
+    meeting.handleInput("아이디어 내 봐" + (t ? ": " + t : ""), false);
+  };
+  if (window.addEventListener) window.addEventListener("resize", () => renderBoard(meeting.state.board)); // 휴대폰↔PC 폭이 바뀌면 머리글(펼치기 표시)만 다시
   $("sendBtn").onclick = () => { unlock(); const t = input.value; input.value = ""; meeting.handleInput(t, false); };
   input.addEventListener("keydown", e => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("sendBtn").click(); }
@@ -108,6 +201,16 @@
   /* ---------- 설정 화면 ---------- */
   function fillSettings() {
     $("vmode").value = meeting.state.vmode;
+    // 채팅 회의 설정(M2.3): 서버에서 회의 상한·메모를 읽어 옴, 빠른 대화 설정은 이 기기
+    const st = meeting.state;
+    $("fastMode").checked = st.fast; $("saverMode").checked = st.saver; $("contraOn").checked = st.contraOn; $("defaultLead").value = st.defaultLead;
+    $("rebutEvery").value = st.rebutEvery || 10; $("hostMemo").value = st.memo || "";
+    R.api({ action: "rg", op: "settings.get_chat", args: {} }, {}).then(r => {
+      if (r && !r.error) {
+        $("chatCap").value = r.chat_cap_krw; $("chatCapInfo").textContent = "이번 달 채팅 회의 " + Math.round(r.chat_month_krw).toLocaleString() + "원 (가격표로 계산한 추정)";
+        if (typeof r.host_memo === "string") { $("hostMemo").value = r.host_memo; meeting.setChatPrefs({ memo: r.host_memo }); }
+      }
+    }).catch(() => {});
     for (const ai of L.ORDER) {
       const sel = $("v_" + ai);
       if (!sel.options.length) VOICES.forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = v + (DEFAULT_VOICES[ai] === v ? " (기본)" : ""); sel.appendChild(o); });
@@ -118,6 +221,16 @@
   }
   $("setBtn").onclick = () => { fillSettings(); $("setPanel").classList.add("on"); };
   $("setClose").onclick = () => $("setPanel").classList.remove("on");
+  $("prefsSave").onclick = async () => {
+    meeting.setChatPrefs({ fast: $("fastMode").checked, saver: $("saverMode").checked, contraOn: $("contraOn").checked, defaultLead: $("defaultLead").value, rebutEvery: $("rebutEvery").value, memo: $("hostMemo").value });
+    const r = await R.api({ action: "rg", op: "settings.set_chat", args: { host_memo: $("hostMemo").value } }, {}).catch(e => ({ error: e.message }));
+    $("prefsInfo").textContent = r && !r.error ? "저장했어요. 메모는 정기 회의에도 쓰여요." : "빠른 대화 설정은 저장했지만 메모를 서버에 저장하지 못했어요: " + ((r && r.error) || "");
+  };
+  $("chatCapSave").onclick = async () => {
+    const r = await R.api({ action: "rg", op: "settings.set_chat", args: { chat_cap_krw: $("chatCap").value } }, {}).catch(e => ({ error: e.message }));
+    $("chatCapInfo").textContent = r && !r.error ? "저장했어요: 이 회의 상한 " + Number(r.chat_cap_krw).toLocaleString() + "원" : "저장하지 못했어요: " + ((r && r.error) || "");
+    if (r && !r.error && meeting.state.cost) ui.cost(Object.assign({}, meeting.state.cost, { chat_cap_krw: Number(r.chat_cap_krw) })); // 위 금액 줄도 바로(처음 쓰는 사람 점검)
+  };
   $("setPanel").addEventListener("click", e => { if (e.target === $("setPanel")) $("setPanel").classList.remove("on"); });
   /* ---------- M2.2: 답 글 그리기(L.parseMd 결과 → 요소) ---------- */
   function renderInline(parent, parts) {
@@ -194,6 +307,11 @@
     } catch (e) { ui.sys("서버 연결 문제: " + e.message, true); }
   }
   meeting.init();
+  meeting.linkMeetings(store.get("design_links", [])); // 설계서로 연 정기 회의의 결과를 카드에
+  if (meeting.state.vmode === "ai" && !store.get("free_voice_notice", false)) { // 🔊 기본값이 무료 기본 목소리로 바뀜(M2.3) — 이미 AI 목소리를 쓰는 사람에게 한 번만
+    store.set("free_voice_notice", true);
+    ui.sys("💡 기본 목소리(브라우저 내장)는 무료예요. 지금은 AI 목소리(유료)를 쓰고 있어요 — ⚙️에서 바꿀 수 있어요.");
+  }
   if (/KAKAOTALK/i.test(navigator.userAgent)) {
     const b = $("banner");
     const url = originalHref.replace(/^https?:\/\//, "");

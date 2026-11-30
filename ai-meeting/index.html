@@ -24,11 +24,30 @@ header h1{font-size:17px;margin:0;flex:1;white-space:nowrap}
 #banner{display:none;background:#fff4d6;color:#5b4300;padding:10px 14px;font-size:14px}
 #banner.on{display:block}
 #banner a{color:#2f5bea;font-weight:700}
+#mid{flex:1;display:flex;flex-direction:column;min-height:0}
 #log{flex:1;overflow-y:auto;padding:8px 12px 12px;-webkit-overflow-scrolling:touch}
+/* 아이디어 보드(M2.3): 휴대폰은 위쪽 접는 칸, PC는 오른쪽 칸 */
+#board{display:none;background:var(--card);border-bottom:1px solid var(--line);font-size:14px}
+#board.has{display:block}
+#bHead{width:100%;border:0;background:none;color:var(--ink);font:inherit;font-weight:700;text-align:left;padding:7px 14px;min-height:38px}
+#bBody{display:none;max-height:42vh;overflow-y:auto;padding:0 10px 10px;-webkit-overflow-scrolling:touch}
+#board.open #bBody{display:block}
+.bcard{border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:10px;padding:7px 9px;margin:6px 0;background:var(--bg)}
+.bcard.star{box-shadow:inset 0 0 0 1px #e0a800}
+.bcard .t{font-weight:700}.bcard .m{color:var(--muted);font-size:13px}.bcard .tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 7px;margin:3px 4px 0 0}
+.bcard .acts{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}.bcard .acts button,.bbar button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;font:inherit;font-size:13px;padding:3px 8px;min-height:32px}
+.bcard details{margin-top:4px}.bcard summary{cursor:pointer;color:var(--muted);font-size:13px}
+.bbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+@media (min-width:900px){
+  #mid{flex-direction:row-reverse}
+  #board.has{width:340px;flex:none;border-bottom:0;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  #bBody{display:block;max-height:none;flex:1}
+}
 .msg{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:9px 12px;margin:8px 0;white-space:pre-wrap;word-break:break-word}
 .who{font-weight:700;color:var(--c);font-size:13px;margin-bottom:2px}.who span{color:var(--muted);font-weight:400;margin-left:6px}
 .user{--c:var(--user)}.claude{--c:var(--claude)}.gpt{--c:var(--gpt)}.gemini{--c:var(--gemini)}
 .nosound{margin-top:4px;font-size:12px;color:var(--muted)}
+#costLine{font-size:12px;color:var(--muted);padding:0 12px 4px}#costLine:empty{display:none}
 .md{white-space:normal}.md .p,.md .h,.md .li{white-space:pre-wrap}.md .gap{height:8px}.md .h{font-weight:700;margin:4px 0 2px}
 .md .li{display:flex;gap:6px}.md .li.d1{padding-left:16px}.md .mk{flex:none;color:var(--muted)}
 .md .tbl{overflow-x:auto;margin:6px 0}.md table{border-collapse:collapse;font-size:14px}.md th,.md td{border:1px solid var(--line);padding:4px 7px;vertical-align:top;text-align:left;min-width:6.5em;word-break:keep-all;overflow-wrap:anywhere}.md th{background:rgba(0,0,0,.04)}
@@ -63,6 +82,8 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
 .vrow{display:flex;gap:8px;align-items:center}
 .vrow select{flex:1}
 .sheet .hint{font-size:13px;color:var(--muted);margin-top:6px}
+.sheet input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle} /* 체크 상자가 설명 글 옆에(처음 쓰는 사람 점검) */
+.sheet textarea{display:block;width:100%;height:auto;min-height:110px;flex:none;box-sizing:border-box;resize:vertical} /* 메모 칸이 좁던 것 */
 .sheet .actions{display:flex;gap:8px;margin-top:18px}
 .sheet .actions button{flex:1}
 </style>
@@ -77,7 +98,11 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
 </header>
 <div id="banner"></div>
 <div id="order"></div>
-<div id="log" aria-live="polite"></div>
+<div id="costLine" aria-live="polite"></div>
+<div id="mid">
+  <aside id="board" aria-label="아이디어 보드"><button id="bHead" aria-expanded="false">📋 보드</button><div id="bBody"></div></aside>
+  <div id="log" aria-live="polite"></div>
+</div>
 <footer>
   <div class="stage">
     <button id="mic" aria-label="음성 회의 시작/멈춤">🎤</button>
@@ -86,6 +111,8 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
   <div class="row" style="overflow-x:auto">
     <button class="chip" id="kbBtn">⌨️ 글로 쓰기</button>
     <button class="chip" id="replyBtn" aria-label="AI 답 방식 바꾸기">AI 답: 🔊 음성</button>
+    <button class="chip" id="ideaBtn" title="아이디어 모드: 세 AI가 3바퀴로 아이디어를 모아 보드에 카드로">💡 아이디어</button>
+    <button class="chip" id="boardBtn">📋 보드</button>
     <button class="chip claude" data-m="@클로드 ">@클로드</button>
     <button class="chip gpt" data-m="@GPT ">@GPT</button>
     <button class="chip gemini" data-m="@제미나이 ">@제미나이</button>
@@ -102,8 +129,8 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
     <h2 id="setTitle">⚙️ 설정</h2>
     <label for="vmode">읽어주기</label>
     <select id="vmode">
+      <option value="basic">브라우저 기본 목소리 (무료, 기본)</option>
       <option value="ai">AI별 목소리 (OpenAI 음성, 약간의 비용)</option>
-      <option value="basic">브라우저 기본 목소리 (무료)</option>
       <option value="off">읽어주기 끄기</option>
     </select>
     <label for="v_claude">Claude 목소리</label>
@@ -112,6 +139,21 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
     <div class="vrow"><select id="v_gpt"></select><button class="chip gpt" data-preview="gpt">▶ 들어보기</button></div>
     <label for="v_gemini">Gemini 목소리</label>
     <div class="vrow"><select id="v_gemini"></select><button class="chip gemini" data-preview="gemini">▶ 들어보기</button></div>
+    <label><input type="checkbox" id="fastMode"> 빠른 대화 모드 — 평소엔 담당 AI 한 명이 답하고, 다른 둘은 반론 차례에만(비용 적음)</label>
+    <label for="defaultLead">기본 담당 AI</label>
+    <select id="defaultLead"><option value="claude">Claude</option><option value="gpt">GPT</option><option value="gemini">Gemini</option></select>
+    <label for="rebutEvery">반론 차례 — 몇 번 말할 때마다(5~20)</label>
+    <input id="rebutEvery" type="number" min="5" max="20" step="1" inputmode="numeric">
+    <label><input type="checkbox" id="contraOn"> 반대자 돌리기 — 세 AI가 함께 답할 때 한 명이 반대자(맨 끝)</label>
+    <label><input type="checkbox" id="saverMode"> 절약 모드 — 세 AI가 함께 답할 때 한 명만 자세히, 나머지는 짧게</label>
+    <label for="hostMemo">나에 대한 메모 (최대 1,000자) — 모든 회의의 AI가 참고해요</label>
+    <textarea id="hostMemo" maxlength="1000" rows="4" placeholder="예: 혼자 개발, 개발자 아님, Claude Code·Codex로 만듦, 월 예산 ○만 원, 관심 분야 …"></textarea>
+    <div class="hint">이름·연락처·상담 내용 같은 개인정보는 쓰지 마세요. 이 메모는 Anthropic·OpenAI·Google 세 회사로 보내져요.</div>
+    <div class="actions"><button class="chip" id="prefsSave">빠른 대화·메모 저장</button></div>
+    <div class="hint" id="prefsInfo"></div>
+    <label for="chatCap">이 회의 비용 상한(원) — 닿으면 멈춰요</label>
+    <div class="vrow"><input id="chatCap" type="number" min="0" max="100000" step="100" inputmode="numeric"><button class="chip" id="chatCapSave">저장</button></div>
+    <div class="hint" id="chatCapInfo">금액은 가격표로 계산한 추정이에요.</div>
     <div id="webSet">
       <label>서버 연결</label>
       <div class="hint" id="cfgInfo"></div>
