@@ -287,7 +287,7 @@
     const re = /\/Type\s*\/ObjStm[^]*?stream\r?\n/g;
     let m, budget = 50 * 1024 * 1024;
     while ((m = re.exec(s)) && budget > 0) {
-      const head = m[0].slice(-400);
+      const head = s.slice(Math.max(0, m.index - 400), m.index).replace(/^[^]*\bobj\b/, "") + m[0].slice(-400); // /Filter·/First가 /Type/ObjStm 앞에 오는 사전(아크로뱃)도 — 모듈 등록 검증(Fable 5.2)에서 찾음
       if (!/\/FlateDecode/.test(head)) continue;
       const start = m.index + m[0].length;
       let end = s.indexOf("endstream", start);
