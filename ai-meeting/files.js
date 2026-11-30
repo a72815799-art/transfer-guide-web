@@ -292,9 +292,17 @@
       const start = m.index + m[0].length;
       let end = s.indexOf("endstream", start);
       if (end < 0) break;
-      while (end > start && (u[end - 1] === 10 || u[end - 1] === 13)) end--; // 'endstream' 앞 줄바꿈은 압축 자료가 아님
+      // 압축 자료의 끝: /Length(숫자)를 씀. 없으면 줄바꿈(\n·\r\n) 하나만 빼고, 자료 끝 바이트가 \r일 수 있어 실패하면 \r을 남기고 한 번 더 (모듈 Codex 검토에서 찾음)
+      const len = head.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)/);
+      let ends;
+      if (len && start + +len[1] <= end) ends = [start + +len[1]];
+      else { if (u[end - 1] === 10) end--; ends = u[end - 1] === 13 ? [end - 1, end] : [end]; }
       try {
-        const z = await inflate(u.subarray(start, end), budget, "deflate"); budget -= z.length;
+        let z;
+        for (let k = 0; k < ends.length; k++) {
+          try { z = await inflate(u.subarray(start, ends[k]), budget, "deflate"); break; } catch (e) { if (k === ends.length - 1) throw e; }
+        }
+        budget -= z.length;
         const t = str(z), first = +((head.match(/\/First\s+(\d+)/) || [])[1] || 0);
         pages += (t.match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
         cnt = Math.max(cnt, ...((t.match(/\/Count\s+(\d+)/g) || []).map(x => +x.replace(/\D/g, ""))));
