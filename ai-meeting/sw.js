@@ -1,6 +1,6 @@
 /* AI 회의방 — 서비스 워커: 홈 화면 앱용. 화면 파일만 저장하고, 늘 새 버전을 먼저 받는다(네트워크 우선).
    서버(API) 요청은 건드리지 않는다. */
-const CACHE = "aim-v6";
+const CACHE = "aim-v7";
 const FILES = ["./", "index.html", "logic.js", "meeting.js", "media.js", "rpc.js", "app.js", "regular.html", "regular-logic.js", "regular-app.js", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
@@ -15,7 +15,7 @@ self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return; // API·외부 요청은 그대로
   e.respondWith(
-    fetch(req).then(res => {
+    fetch(req, { cache: "no-cache" }).then(res => { // 브라우저 HTTP 캐시(Pages 10분)에 남은 옛 JS를 쓰지 않게 늘 새 버전 확인
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match("index.html")))
