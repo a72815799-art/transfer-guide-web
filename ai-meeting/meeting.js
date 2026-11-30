@@ -22,7 +22,7 @@
     const L = deps.L, ui = deps.ui, store = deps.store, timers = deps.timers;
     const LABEL = Object.assign({}, L.LABEL, { user: deps.userLabel || "나" });
     const S = {
-      hist: store.get("hist", []), round: store.get("round", 0),
+      hist: store.get("hist", []), round: store.get("round", 0), pending: [], waitingAi: null,
       vmode: store.get("vmode", "ai"), voices: Object.assign({}, deps.defaultVoices || {}, store.get("voices", {})),
       hands: false, thinking: false, playing: false, listening: false,
       rid: 0, ctrl: null, q: [], gen: 0, current: null, timer: null, rec: null, silent: 0, warned: {},
@@ -141,6 +141,7 @@
     function busy() { return S.thinking || S.playing || S.q.length > 0; }
     function afterIdle() {
       if (busy()) return;
+      if (S.pending && S.pending.length) { handleInput(S.pending.shift(), false); return; } // 기다리던 글(명령 포함)을 이어서
       if (S.hands) scheduleListen(350); else idleStatus();
     }
     function scheduleListen(ms) {
@@ -213,6 +214,8 @@
     /* ---------- 회의 시작·끊기·멈춤 ---------- */
     function interruptRound() {
       cancelListen(); // 다른 일을 시작하면 열려 있던 마이크도 닫음 (AI 소리가 말로 들어가지 않게)
+      if (S.thinking && S.waitingAi) ui.sys(L.LABEL[S.waitingAi] + " 답을 기다리던 중이라 끊었어요"); // 끊긴 것을 알림(수정모음 1번)
+      S.waitingAi = null;
       S.rid++;
       if (S.ctrl) { try { S.ctrl.abort(); } catch (e) { /* 무시 */ } }
       S.ctrl = null; S.thinking = false;
@@ -224,6 +227,8 @@
     function stopMeeting(msg) {
       const was = S.hands;
       S.hands = false;
+      if (S.pending.length) ui.sys("⏳ 보내지 못한 글 " + S.pending.length + "개: " + S.pending.map(t => "«" + (t.length > 20 ? t.slice(0, 20) + "…" : t) + "»").join(" ") + " — 다시 보내 주세요."); // (Codex M2.2 3회 #4)
+      S.pending = [];
       cancelListen();
       interruptRound();
       deps.wake.off();
@@ -234,6 +239,7 @@
     function micPress() {
       if (deps.unlock) deps.unlock();
       if (busy()) { // AI가 말하는/생각하는 중 → 끊고 바로 사용자 차례
+        if (S.pending.length) { S.pending = []; ui.sys("기다리던 글은 보내지 않았어요(🎤로 끼어듦)."); }
         interruptRound();
         if (!deps.hasSR) { idleStatus(); return; }
         startHands(); S.silent = 0; cancelListen(); listen();
@@ -254,6 +260,12 @@
         else ui.sys("지금은 음성 회의 중이 아니에요.");
         return;
       }
+      if (!fromVoice && busy()) { // 저장·진단도 앞 답이 끝난 뒤(Codex M2.2 1회 #5) // ⌨️ 글은 앞 라운드를 끊지 않고 끝난 뒤 이어서(🎤는 지금처럼 끊음) — 수정모음 1번
+        if (S.pending.length >= 3) { ui.sys("앞 답을 기다리는 말이 이미 3개예요. 조금 뒤에 보내 주세요.", true); return; }
+        S.pending.push(text);
+        ui.sys("⏳ 앞 답이 끝나면 이어서 보낼게요: " + (text.length > 30 ? text.slice(0, 30) + "…" : text));
+        return;
+      }
       if (cmd === "diagnose") return diagnose();
       if (cmd === "save") return saveMinutes();
       return send(text, fromVoice);
@@ -265,19 +277,24 @@
       S.ctrl = ctrl;
       add({ speaker: "user", text, time: deps.now() });
       let order = L.targets(text);
+      if (order.length && order.length < L.ORDER.length) ui.sys("→ " + order.map(a => L.LABEL[a]).join("·") + "에게만 물었어요"); // 누구에게 물었는지(수정모음 1번)
       if (!order.length) { order = L.rotated(S.round); S.round++; save(); }
       const short = !!(L.shortAsk && L.shortAsk(text)); // 진행자가 짧은 답을 시킴 → 서버가 최대 길이를 작게(M2.1)
+      const search = !!(L.searchAsk && L.searchAsk(text)); // 진행자가 인터넷 검색을 시킴(M2.2)
+      if (search) ui.sys("🔎 인터넷 검색을 켜서 물어요. 조금 더 걸리고, 최근 회의 내용이 검색에 쓰일 수 있어요.");
       S.thinking = true;
       try {
         for (const ai of order) {
           if (rid !== S.rid) return;
+          S.waitingAi = ai;
           const h = ui.sys(L.LABEL[ai] + " 생각 중…");
           if (!S.playing) ui.status("think", L.LABEL[ai] + " 생각 중…", "", ai);
           let r;
           // 답 방식은 AI 한 명 단위: 이 AI에게 요청하기 직전의 'AI 답' 설정으로 말투·읽기를 정함(🔊 켜기는 다음 AI부터) (M2.1)
           const voice = S.vmode !== "off", vgen = S.vgen; // vgen: 이 요청 뒤에 💬로 바꾼 적이 있는지
           try {
-            r = await deps.api(Object.assign({ action: "ask", ai, history: recent(S.hist), voice }, short ? { short: true } : {}), { signal: ctrl ? ctrl.signal : undefined });
+            const history = recent(S.hist).map(h => ({ speaker: h.speaker, text: h.text, time: h.time })); // 출처 등은 AI에게 보내지 않음
+            r = await deps.api(Object.assign({ action: "ask", ai, history, voice }, short ? { short: true } : {}, search ? { search: true } : {}), { signal: ctrl ? ctrl.signal : undefined });
           } catch (e) {
             ui.removeSys(h);
             if (rid !== S.rid || (e && e.name === "AbortError")) return;
@@ -295,13 +312,16 @@
             ui.sys("(" + L.LABEL[ai] + ": 더할 것 없음)");
             continue;
           }
-          const bubble = add({ speaker: ai, text: r.text, time: deps.now() });
+          const entry = { speaker: ai, text: r.text, time: deps.now() };
+          if (Array.isArray(r.sources) && r.sources.length) entry.sources = r.sources.slice(0, 5).map(s => ({ url: String(s.url || ""), title: String(s.title || "") }));
+          if (search && r.search_note) entry.note = String(r.search_note);
+          const bubble = add(entry);
           if (voice && S.vmode !== "off" && vgen === S.vgen) speak(ai, r.text, rid, bubble); // 💬로 바꾼 뒤 도착한 답은(다시 🔊로 켰어도) 읽지 않음 — 🔊는 다음 AI부터
         }
         ui.order(orderText());
       } finally {
         // S.ctrl은 남겨 둠: 마지막 AI의 음성 요청도 끊기·새 회의 때 함께 취소되게
-        if (rid === S.rid) { S.thinking = false; afterIdle(); }
+        if (rid === S.rid) { S.thinking = false; S.waitingAi = null; afterIdle(); }
       }
     }
 
@@ -382,6 +402,7 @@
     }
 
     function init() {
+      if (S.hist.length && S.hist[S.hist.length - 1].speaker === "user") setTimeout(() => ui.sys("지난번 마지막 말에 대한 답을 다 받지 못했어요(새로고침·화면 꺼짐 등). 필요하면 다시 보내 주세요."), 0); // (처음 쓰는 사람 점검)
       if (S.hist.length) S.hist.forEach(h => { // 다시 열 때도 '더할 것 없음'은 작은 표시로(Codex M2.1 1회 #6)
         if (h.speaker !== "user" && L.LABEL[h.speaker] && L.nothingToAdd && L.nothingToAdd(h.text)) ui.sys("(" + L.LABEL[h.speaker] + ": 더할 것 없음)");
         else ui.bubble(h);

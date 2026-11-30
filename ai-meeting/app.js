@@ -18,7 +18,11 @@
       const d = document.createElement("div");
       d.className = "msg " + h.speaker;
       const name = meeting ? meeting.label(h.speaker) : (L.LABEL[h.speaker] || "나");
-      d.innerHTML = '<div class="who">' + esc(name || "") + "<span>" + esc(h.time || "") + "</span></div>" + esc(h.text);
+      d.innerHTML = '<div class="who">' + esc(name || "") + "<span>" + esc(h.time || "") + "</span></div>";
+      const body = document.createElement("div"); body.className = "md";
+      renderMd(body, h.text); // M2.2: 굵게·표·목록·링크 — 요소를 직접 만들고 글자는 textContent로만(HTML 끼워 넣기 없음)
+      d.appendChild(body);
+      if ((h.sources && h.sources.length) || h.note) renderSources(d, h.sources || [], h.note);
       log.appendChild(d); scroll(); return d;
     },
     sys(t, err, cls) {
@@ -115,6 +119,54 @@
   $("setBtn").onclick = () => { fillSettings(); $("setPanel").classList.add("on"); };
   $("setClose").onclick = () => $("setPanel").classList.remove("on");
   $("setPanel").addEventListener("click", e => { if (e.target === $("setPanel")) $("setPanel").classList.remove("on"); });
+  /* ---------- M2.2: 답 글 그리기(L.parseMd 결과 → 요소) ---------- */
+  function renderInline(parent, parts) {
+    (parts || []).forEach(p => {
+      if (p.t === "text") parent.appendChild(document.createTextNode(p.v));
+      else if (p.t === "b") { const b = document.createElement("strong"); renderInline(b, p.v); parent.appendChild(b); }
+      else if (p.t === "code") { const c = document.createElement("code"); c.textContent = p.v; parent.appendChild(c); }
+      else if (p.t === "link") { parent.appendChild(linkEl(p.href, p.v)); }
+    });
+  }
+  function linkEl(href, label) {
+    const safe = L.safeUrl(href);
+    if (!safe) return document.createTextNode(label || "");
+    const a = document.createElement("a");
+    a.href = safe; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label || safe;
+    return a;
+  }
+  function renderMd(el, text) {
+    L.parseMd(text).forEach(b => {
+      if (b.type === "gap") { const g = document.createElement("div"); g.className = "gap"; el.appendChild(g); return; }
+      if (b.type === "table") {
+        const wrap = document.createElement("div"); wrap.className = "tbl";
+        const t = document.createElement("table");
+        const tr = document.createElement("tr");
+        b.head.forEach(c => { const th = document.createElement("th"); renderInline(th, c); tr.appendChild(th); });
+        t.appendChild(tr);
+        b.rows.forEach(r => { const row = document.createElement("tr"); r.forEach(c => { const td = document.createElement("td"); renderInline(td, c); row.appendChild(td); }); t.appendChild(row); });
+        wrap.appendChild(t); el.appendChild(wrap); return;
+      }
+      const d = document.createElement("div");
+      d.className = b.type === "h" ? "h" : b.type === "li" ? "li" + (b.depth ? " d1" : "") : "p";
+      if (b.type === "li") { const m = document.createElement("span"); m.className = "mk"; m.textContent = b.marker; d.appendChild(m); }
+      const span = document.createElement("span"); renderInline(span, b.inline); d.appendChild(span);
+      el.appendChild(d);
+    });
+  }
+  function renderSources(bubble, sources, note) {
+    const box = document.createElement("div"); box.className = "src";
+    if (sources.length) {
+      box.appendChild(document.createTextNode("🔎 출처: "));
+      sources.forEach((s, i) => {
+        if (i) box.appendChild(document.createTextNode(" · "));
+        box.appendChild(linkEl(s.url, s.title || s.url));
+      });
+    }
+    if (note) { const n = document.createElement("div"); n.textContent = "🔎 " + note; box.appendChild(n); }
+    bubble.appendChild(box);
+  }
+
   $("vmode").onchange = e => meeting.setVoiceMode(e.target.value);
   $("replyBtn").onclick = () => { const m = meeting.toggleReply(); ui.sys(m === "off" ? "이제 AI가 글로만 답해요." : "이제 AI가 소리로도 답해요(다음 AI부터)."); };
   for (const ai of L.ORDER) $("v_" + ai).onchange = e => meeting.setVoice(ai, e.target.value);
