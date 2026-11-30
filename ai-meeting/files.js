@@ -293,7 +293,7 @@
       let end = s.indexOf("endstream", start);
       if (end < 0) break;
       // 압축 자료의 끝: /Length(숫자)를 씀. 없으면 줄바꿈(\n·\r\n) 하나만 빼고, 자료 끝 바이트가 \r일 수 있어 실패하면 \r을 남기고 한 번 더 (모듈 Codex 검토에서 찾음)
-      const len = head.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)/);
+      const len = head.match(/\/Length\s+(\d+)(?!\d|\s+\d+\s+R)/); // 숫자 끝까지 읽고, 'n g R'(다른 객체 가리킴)이면 안 씀
       let ends;
       if (len && start + +len[1] <= end) ends = [start + +len[1]];
       else { if (u[end - 1] === 10) end--; ends = u[end - 1] === 13 ? [end - 1, end] : [end]; }
