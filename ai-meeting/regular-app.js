@@ -330,7 +330,7 @@
         ${(s.metric_fields || []).length ? `<div class="grid">${s.metric_fields.map(f => `<div><label>${esc(f)}</label><input class="mv" data-f="${esc(f)}" inputmode="decimal" value="${esc((m.metrics || {})[f] != null ? m.metrics[f] : "")}"></div>`).join("")}</div>` : '<p class="muted">기록용 숫자 칸이 없어요.</p>'}
         <label>짧은 글 첨부</label><textarea id="attText" placeholder="회의에 참고할 글">${esc(((m.attachments || []).find(a => a.kind === "text") || {}).text || "")}</textarea>
         <label>표 붙여넣기 (엑셀에서 복사하거나 CSV)</label><textarea id="attTable" placeholder="열1,열2&#10;값,값"></textarea>
-        <label>글 파일 첨부 (.txt .md .csv)</label><input id="attFile" type="file" accept=".txt,.md,.csv,text/plain,text/csv,text/markdown" multiple>
+        <label>파일 첨부 (엑셀·워드·파워포인트·hwpx·csv·txt·md·json — 글로 바꿔 넣어요. 그림·PDF는 채팅 회의에서)</label><input id="attFile" type="file" accept=".txt,.md,.csv,.json,.xlsx,.docx,.pptx,.hwpx,.hwp,.xls,.doc,.ppt,.pdf,image/*" multiple>
         <div id="attList">${attListHtml(m.attachments)}</div>
         <label>첫마디 (선택)</label><textarea id="opening" placeholder="이번 회의에서 특히 다뤘으면 하는 것">${esc(m.opening || "")}</textarea>
         <div class="row" style="margin-top:10px"><button class="primary" id="savePrep">저장하고 예상 비용 보기</button></div>
@@ -344,9 +344,15 @@
       const t = document.getElementById("attText").value.trim(); if (t) atts.push({ kind: "text", name: "짧은 글", text: t });
       const tb = document.getElementById("attTable").value.trim(); if (tb) atts.push({ kind: "table", name: "표", text: tb });
       const sentFiles = Array.from(document.getElementById("attFile").files);
+      const FL = window.AIM_FILES; // 채팅 첨부와 같은 글 뽑기(M2.5) — 정기 회의는 글로 바꿀 수 있는 것만(질문함 1201-06)
       for (const f of sentFiles) {
-        if (f.size > 300000) throw new Error(f.name + "이(가) 너무 커요(300KB까지).");
-        atts.push({ kind: /\.csv$/i.test(f.name) ? "table" : "file", name: f.name, text: await f.text() });
+        const k = FL.kindOf(f.name, f.type);
+        if (k === "image" || k === "pdf") throw new Error(f.name + " — 그림·PDF는 정기 회의에 넣지 않아요(라운드마다 다시 보내 비용이 커져요). 채팅 회의에서 올려 주세요.");
+        const c = FL.check([{ name: f.name, type: f.type, size: f.size }], []);
+        if (c.errors.length) throw new Error(c.errors[0]);
+        let t;
+        try { t = await FL.toText(k, f.name, new Uint8Array(await f.arrayBuffer())); } catch (e) { throw new Error(f.name + " — 글을 읽지 못했어요: " + ((e && e.message) || e)); }
+        atts.push({ kind: k === "sheet" ? "table" : "file", name: f.name, text: t.text });
       }
       // 이미 올린 파일·표는 '빼기'를 누르지 않았고 새로 넣지 않았으면 그대로 둠 (짧은 글은 위 칸에 미리 채워져 있으므로 제외)
       const removed = new Set(Array.from(view.querySelectorAll("[data-att-rm]:checked")).map(x => x.dataset.attRm));

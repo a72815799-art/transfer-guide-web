@@ -87,6 +87,21 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
     #costLine { word-break: keep-all; } /* 휴대폰 폭에서 '추정'이 '추/정'으로 끊기지 않게 */
     .sheet textarea{display:block;width:100%;height:auto;min-height:110px;flex:none;box-sizing:border-box;resize:vertical} /* 메모 칸이 좁던 것 */
 .sheet .actions{display:flex;gap:8px;margin-top:18px}
+.send.clip{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:0 10px;font-size:18px}
+#attRow{display:none;margin-top:8px;font-size:13px}
+#attRow.on{display:block}
+#attList{display:flex;flex-wrap:wrap;gap:6px}
+.att{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:10px;padding:2px 4px 2px 8px;background:var(--card);max-width:100%}
+.att .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.att button{border:0;background:none;color:var(--muted);font-size:16px;min-width:32px;min-height:32px}
+.att img{width:28px;height:28px;object-fit:cover;border-radius:4px}
+#attEst,.attSafe{color:var(--muted);margin-top:4px}
+.attErr{color:var(--rec,#c33)}
+.attErr:empty{display:none}
+@media (max-width:600px){#attList{max-height:76px;overflow-y:auto}.att .n{max-width:150px}.attSafe{font-size:12px}} /* 휴대폰: 첨부 줄이 대화창을 덮지 않게(처음 쓰는 사람 점검) */
+.attBox{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.attBox .att{padding:2px 8px}
+.attBox img{width:96px;height:96px;object-fit:cover;border-radius:8px;display:block}
 .sheet .actions button{flex:1}
 </style>
 </head>
@@ -119,7 +134,10 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
     <button class="chip gpt" data-m="@GPT ">@GPT</button>
     <button class="chip gemini" data-m="@제미나이 ">@제미나이</button>
   </div>
+  <div id="attRow" aria-live="polite"><div id="attErr" class="attErr"></div><div id="attList"></div><div id="attEst"></div><div class="attSafe">파일은 Anthropic·OpenAI·Google 세 회사로 보내져요. 개인정보·상담 내용이 담긴 파일은 올리지 마세요.</div></div>
   <div class="row" id="typeRow">
+    <button class="send clip" id="attBtn" aria-label="파일 첨부" title="파일 첨부(그림·PDF·엑셀·워드·파워포인트·hwpx·글, 하나 10MB·한 번에 5개)">📎</button>
+    <input type="file" id="attIn" multiple hidden accept="image/*,.pdf,.xlsx,.csv,.docx,.hwpx,.pptx,.txt,.md,.json,.hwp,.xls,.doc,.ppt">
     <textarea id="input" placeholder="글로 입력 (Enter 전송)"></textarea>
     <button class="send" id="sendBtn">보내기</button>
   </div>
@@ -192,6 +210,7 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
 </div>
 
 <script src="logic.js"></script>
+<script src="files.js"></script>
 <script src="rpc.js"></script>
 <script src="meeting.js"></script>
 <script src="media.js"></script>

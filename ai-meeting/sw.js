@@ -1,7 +1,7 @@
 /* AI 회의방 — 서비스 워커: 홈 화면 앱용. 화면 파일만 저장하고, 늘 새 버전을 먼저 받는다(네트워크 우선).
    서버(API) 요청은 건드리지 않는다. */
-const CACHE = "aim-v7";
-const FILES = ["./", "index.html", "logic.js", "meeting.js", "media.js", "rpc.js", "app.js", "regular.html", "regular-logic.js", "regular-app.js", "manifest.json", "icon-192.png", "icon-512.png"];
+const CACHE = "aim-v8";
+const FILES = ["./", "index.html", "logic.js", "files.js", "meeting.js", "media.js", "rpc.js", "app.js", "regular.html", "regular-logic.js", "regular-app.js", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

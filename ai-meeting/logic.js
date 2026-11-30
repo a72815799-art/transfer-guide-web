@@ -240,9 +240,21 @@
     if (pending <= 8000) { // 요약도 안 됐고 최근 범위에서도 빠진 짧은 발언은 원문으로 함께(빠지는 발언 없음 — Codex M2.3 1회 #1)
       while (i > upto) { i--; chars += String(cut(hist[i]).text).length; }
     }
-    return { history: hist.slice(i).map(cut).map(h => ({ speaker: h.speaker, text: h.text, time: h.time })),
+    return { history: hist.slice(i).map(cut).map(h => h.att && h.att.length // 첨부한 발언(M2.5): 글 뒤에 [첨부: …] 표시, 서버에는 이름·종류만
+      ? { speaker: h.speaker, text: String(h.text || "") + attLine(h.att), time: h.time, att: h.att.map(a => ({ id: a.id, name: a.name, kind: a.kind, size: a.size })) }
+      : { speaker: h.speaker, text: h.text, time: h.time }),
       summary: summary && summary.text ? summary.text : "", need: pending > 8000, from: upto, to: i, gap: pending };
   }
+
+  /* ---------- M2.5 채팅창 파일 첨부 ---------- */
+  const ATT_KIND = { image: "그림", pdf: "PDF", sheet: "표", doc: "문서", slide: "슬라이드", text: "글" };
+  /** 기록 속 첨부 표시: "[첨부: 표.xlsx(표) — 앞부분: …]" — 원본은 첨부한 차례에만 가고, 그 뒤엔 이 줄만(비용 0) */
+  function attLine(att) {
+    return (att || []).map(a => "\n[첨부: " + a.name + "(" + (ATT_KIND[a.kind] || a.kind) + ")"
+      + (a.snip ? " — 앞부분: " + String(a.snip).slice(0, 800).replace(/<(\/?)첨부 파일 내용/g, "‹$1첨부 파일 내용") : a.kind === "image" || a.kind === "pdf" ? " — 내용은 이 차례 AI 답 참고" : "") + "]").join("");
+  }
+  /** "그 파일 다시 봐줘" — 파일·첨부·그림·사진·표·PDF·이미지 + 다시 */
+  const AGAIN_FILE_RE = /(?:^|[\s,.!?~])(?:그|그거|아까|방금|올린|첨부한)?\s*(?:파일|첨부|그림|사진|표|pdf|이미지|엑셀|문서)\s*(?:을|를|은|는|도|좀)?\s*(?:다시|한\s*번\s*더)\s*(?:좀\s*)?(?:봐|보|읽|확인|살펴)|다시\s*(?:그\s*)?(?:파일|첨부|그림|사진|표|pdf|이미지|엑셀|문서)\s*(?:을|를)?\s*(?:좀\s*)?(?:봐|보|읽|확인|살펴)/i; // 낱말 경계·보기 동사(Codex M2.5 1회 #1: '발표 다시 해 줘'가 걸림)
 
   /* ---------- M2.3 3단계: 반대자 돌리기·토론(두 바퀴 + 정리) — 아이디어 모드·파 봐도 같은 단계 목록을 씀 ---------- */
   const DEBATE_RE = /(토론\s*(해|하자|시켜)|따져\s*(봐|보자|줘)|깊게\s*생각해|치열하게)/;
@@ -546,8 +558,8 @@
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
 
-  return { ORDER, LABEL, SAY, ALIAS, targets, rotated, command, cleanForSpeech, chunks, parseHashConfig, validApi, hhmm, shortAsk, nothingToAdd,
+  return { TOPIC_RE, ORDER, LABEL, SAY, ALIAS, targets, rotated, command, cleanForSpeech, chunks, parseHashConfig, validApi, hhmm, shortAsk, nothingToAdd,
     safeUrl, parseMd, searchAsk, planTurn, rebutLeft, contextFor, TASK, ALL_RE, DEBATE_RE, TASK3, allOrder, debatePlan,
     IDEA_RE, PERSPECTIVES, parseIdeas, parseScores, prettyIdeas, boardText, boardCommand, TASK4, ideaPlan, deepPlan, designTask, jsonBlock,
-    LEAD_CONCLUDE_RE, RESUME_RE, numberIdeas, emptyBoard, addIdeas, card, applyScores, verdictOf, mergeBoard };
+    LEAD_CONCLUDE_RE, RESUME_RE, ATT_KIND, attLine, AGAIN_FILE_RE, numberIdeas, emptyBoard, addIdeas, card, applyScores, verdictOf, mergeBoard };
 });

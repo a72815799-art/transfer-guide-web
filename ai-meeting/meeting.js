@@ -42,7 +42,7 @@
     /** 멈춘 여러 바퀴('이어서 해')는 새로고침 뒤에도 남김(처음 쓰는 사람 점검: 안내대로 했는데 새로고침 뒤 평범한 대화가 됨). 함수(할 일 만들기)는 다시 붙임 */
     function setResume(v) {
       S.resume = v;
-      store.set("resume", v ? { chat_id: S.chatId, steps: v.steps.map(x => Object.assign({}, x, { taskFn: undefined })), o: { label: v.o.label, quiet: v.o.quiet, short: v.o.short, search: v.o.search, krw0: v.o.krw0 } } : null);
+      store.set("resume", v ? { chat_id: S.chatId, steps: v.steps.map(x => Object.assign({}, x, { taskFn: undefined })), o: { label: v.o.label, quiet: v.o.quiet, short: v.o.short, search: v.o.search, krw0: v.o.krw0, attach: v.o.attach, given: v.o.given } } : null); // attach·given: 첨부 차례는 안 읽은 AI에게만 같은 파일로(M2.5)
     }
     S.resume = (r => r && r.chat_id === S.chatId && Array.isArray(r.steps) && r.o ? { steps: r.steps.map(ideaTask), o: r.o } : null)(store.get("resume", null));
     let boardQ = Promise.resolve();
@@ -227,7 +227,7 @@
     function busy() { return S.thinking || S.playing || S.q.length > 0; }
     function afterIdle() {
       if (busy()) return;
-      if (S.pending && S.pending.length) { handleInput(S.pending.shift(), false); return; } // 기다리던 글(명령 포함)을 이어서
+      if (S.pending && S.pending.length) { const p = S.pending.shift(); handleInput(p.text, false, p.att); return; } // 기다리던 글(명령 포함)을 이어서 — 첨부도 함께(M2.5)
       if (S.hands) scheduleListen(350); else idleStatus();
     }
     function scheduleListen(ms) {
@@ -319,7 +319,7 @@
     function stopMeeting(msg) {
       const was = S.hands;
       S.hands = false;
-      if (S.pending.length) ui.sys("⏳ 보내지 못한 글 " + S.pending.length + "개: " + S.pending.map(t => "«" + (t.length > 20 ? t.slice(0, 20) + "…" : t) + "»").join(" ") + " — 다시 보내 주세요."); // (Codex M2.2 3회 #4)
+      if (S.pending.length) ui.sys("⏳ 보내지 못한 글 " + S.pending.length + "개: " + S.pending.map(p => "«" + (p.text.length > 20 ? p.text.slice(0, 20) + "…" : p.text) + (p.att && p.att.length ? " 📎" + p.att.length : "") + "»").join(" ") + " — 다시 보내 주세요."); // (Codex M2.2 3회 #4)
       S.pending = [];
       cancelListen();
       interruptRound();
@@ -343,8 +343,10 @@
     }
 
     /* ---------- 입력 처리 ---------- */
-    function handleInput(text, fromVoice) {
+    function handleInput(text, fromVoice, att) {
       text = String(text || "").trim();
+      att = Array.isArray(att) && att.length ? att : null; // 올린 첨부(M2.5): [{id,name,kind,size,pages,snip}]
+      if (!text && att) text = "이 파일 봐 줘";
       if (!text) return;
       const cmd = L.command(text);
       if (cmd === "stop") {
@@ -354,31 +356,48 @@
       }
       if (!fromVoice && busy()) { // 저장·진단도 앞 답이 끝난 뒤(Codex M2.2 1회 #5) // ⌨️ 글은 앞 라운드를 끊지 않고 끝난 뒤 이어서(🎤는 지금처럼 끊음) — 수정모음 1번
         if (S.pending.length >= 3) { ui.sys("앞 답을 기다리는 말이 이미 3개예요. 조금 뒤에 보내 주세요.", true); return; }
-        S.pending.push(text);
-        ui.sys("⏳ 앞 답이 끝나면 이어서 보낼게요: " + (text.length > 30 ? text.slice(0, 30) + "…" : text));
+        S.pending.push({ text, att });
+        ui.sys("⏳ 앞 답이 끝나면 이어서 보낼게요: " + (text.length > 30 ? text.slice(0, 30) + "…" : text) + (att ? " (📎 " + att.length + "개)" : ""));
         return;
       }
       if (cmd === "diagnose") return diagnose();
       if (cmd === "save") return saveMinutes();
-      return send(text, fromVoice);
+      return send(text, att);
+    }
+    /** 이 회의의 가장 최근 첨부 묶음("그 파일 다시 봐줘") */
+    function lastAttach() {
+      for (let i = S.hist.length - 1; i >= 0; i--) if (S.hist[i].speaker === "user" && S.hist[i].att && S.hist[i].att.length) return S.hist[i].att;
+      return null;
     }
 
     /** 말 하나 처리(M2.3): 누가 답할지 정하고(planTurn) → 단계들을 차례로 묻는다(runSteps). 토론·아이디어·파 봐도 runSteps를 씀 */
-    async function send(text) {
-      const bc = L.boardCommand(text);
+    async function send(text, att) {
+      const bc = att ? null : L.boardCommand(text); // 첨부한 말은 보드 명령으로 보지 않음
       if (bc && (bc.cmd === "star" || bc.cmd === "drop" || bc.cmd === "show")) { add({ speaker: "user", text, time: deps.now() }); boardQuick(bc); afterIdle(); return; } // AI 부르지 않음
       interruptRound(); // 이전 라운드가 남아 있으면 끊고 새로 시작
       const rid = ++S.rid, ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       S.ctrl = ctrl;
-      add({ speaker: "user", text, time: deps.now() });
+      add(Object.assign({ speaker: "user", text, time: deps.now() }, att ? { att } : {}));
       if (bc) return boardAsk(bc, rid, ctrl);
-      if (L.RESUME_RE.test(text) && S.resume) { const rs = S.resume; setResume(null); ui.sys("▶ " + rs.o.label + " 남은 " + rs.steps.length + "차례를 이어 가요."); return runSteps(rs.steps, Object.assign({}, rs.o, { rid, ctrl })); }
-      if (L.IDEA_RE.test(text) && !L.targets(text).length) return ideaMode(rid, ctrl);
+      let attach = att;
+      if (!attach && L.AGAIN_FILE_RE.test(text)) { // "그 파일 다시 봐줘" → 가장 최근 첨부 묶음을 다시(M2.5)
+        attach = lastAttach();
+        if (attach) ui.sys("📎 최근 첨부(" + attach.map(a => a.name).join(", ") + ")를 다시 보내요.");
+      }
+      if (!attach && L.RESUME_RE.test(text) && S.resume) { const rs = S.resume; setResume(null); ui.sys("▶ " + rs.o.label + " 남은 " + rs.steps.length + "차례를 이어 가요."); return runSteps(rs.steps, Object.assign({}, rs.o, { rid, ctrl })); }
+      if (!attach && L.IDEA_RE.test(text) && !L.targets(text).length) return ideaMode(rid, ctrl);
       const short = !!(L.shortAsk && L.shortAsk(text)); // 짧은 답(M2.1)
-      const search = !!(L.searchAsk && L.searchAsk(text)); // 인터넷 검색(M2.2)
+      let search = !!(L.searchAsk && L.searchAsk(text)); // 인터넷 검색(M2.2)
+      if (search && attach) { search = false; ui.sys("📎 첨부가 있어 검색 없이 답해요."); } // 질문함 1201-07
       if (search) ui.sys("🔎 인터넷 검색을 켜서 물어요. 조금 더 걸리고, 최근 회의 내용이 검색에 쓰일 수 있어요.");
       const plan = S.fast ? L.planTurn(text, Object.assign({ lead: S.defaultLead }, S.lead, { defaultLead: S.defaultLead, rebutEvery: S.rebutEvery }))
         : (t => ({ all: !t.length, steps: t.map(ai => ({ ai })), state: S.lead, note: "" }))(L.targets(text)); // 빠른 대화를 끄면 예전처럼 모두(지목하면 그 AI만)
+      if (attach && plan.steps) { // 첨부 차례는 반론 없음 — 빼는 반론은 상태에도 남기지 않음(지목 있음: Codex M2.5 3회 새1, 지목 없음: 4회 새1)
+        if (plan.steps.some(x => x.kind === "rebut") || (plan.state && plan.state.needReply && !(S.lead && S.lead.needReply)))
+          plan.state = Object.assign({}, plan.state, { needReply: false, turn: (L.TOPIC_RE.test(String(text).toLowerCase()) && !L.targets(text).length ? 0 : ((S.lead && S.lead.turn) || 0)) + 1 }); // 새 주제면 횟수도 새로(Codex M2.5 5회 #3)
+        plan.steps = plan.steps.filter(x => x.kind !== "rebut");
+        plan.note = "";
+      }
       S.lead = plan.state; store.set("lead", S.lead);
       let steps;
       if (L.DEBATE_RE.test(String(text).toLowerCase()) && !L.targets(text).length) { // 토론: 두 바퀴 + 정리(M2.3 3단계)
@@ -386,24 +405,26 @@
         if (S.saver) steps.forEach((x, i) => { if (x.kind !== "chair" && i % 3 !== 0) x.brief = true; }); // 절약 모드: 바퀴마다 한 명만 자세히
         ui.sys("🗣 토론: 두 바퀴 + 정리라 보통 답보다 약 2배 비용이에요" + (S.avgAsk ? "(예상 약 " + Math.round(S.avgAsk * steps.length).toLocaleString() + "원)" : "") + ". 정리자: " + L.LABEL[steps[steps.length - 1].ai]
           + (S.vmode !== "off" ? " — 소리로는 정리만 읽어요." : ""));
-      } else if (plan.all) { // 세 AI 함께: 돌아가는 순서, 반대자는 맨 끝(돌림), 절약 모드면 한 명만 자세히
-        const ao = L.allOrder(S.round, S.contraIdx, S.contraOn && !short); S.round++; save();
+      } else if (plan.all || (attach && !L.targets(text).length)) { // 세 AI 함께 — 지목 없이 첨부하면 세 AI가 모두 읽음(M2.5 A1): 돌아가는 순서, 반대자는 맨 끝(돌림), 절약 모드면 한 명만 자세히
+        const ao = L.allOrder(S.round, S.contraIdx, S.contraOn && !short && !attach); S.round++; save(); // 첨부를 읽는 차례는 반론 역할 없이(계획 (11)-1 A1)
         steps = ao.order.map((ai, i) => ({ ai, brief: !!(S.saver && i !== 0), task: ai === ao.contra ? L.TASK3.contra : "" })); // 절약 모드: 한 명만 자세히(반대자도 짧게)
         if (ao.contra) { S.contraIdx++; store.set("contra_idx", S.contraIdx); ui.sys("⚔️ 이번 반대자: " + L.LABEL[ao.contra]); }
       } else {
         steps = plan.steps;
+        if (attach) { const tg = L.targets(text); steps = steps.filter(x => tg.includes(x.ai) && x.kind !== "rebut"); } // 첨부는 지목한 AI만 읽음 — 반론으로 다른 AI에 원본이 가지 않게(Codex M2.5 2회 새1)
         if (steps.length && steps.length < L.ORDER.length && !steps.some(x => x.kind === "rebut"))
           ui.sys("→ " + steps.map(x => L.LABEL[x.ai]).join("·") + "에게만 물었어요" + (steps[0].fast ? " (빠른 대화 — 모두 들으려면 '다들 어때?')" : ""));
         if (plan.note === "반론 차례" && steps[0].kind === "rebut") ui.sys("🗣 반론 차례: " + steps.map(x => L.LABEL[x.ai]).join("·"));
       }
       const leadAfter = (step, entry, list) => { // 담당 답이 결론·추천을 내면 반론 한 번(9-3 ③, Codex 테스트 T33)
-        if (!S.fast || step.kind || !step.fast || step.ai !== (S.lead && S.lead.lead) || list.some(x => x.kind === "rebut") || !L.LEAD_CONCLUDE_RE.test(entry.text)) return;
+        if (attach || !S.fast || step.kind || !step.fast || step.ai !== (S.lead && S.lead.lead) || list.some(x => x.kind === "rebut") || !L.LEAD_CONCLUDE_RE.test(entry.text)) return;
         const others = L.ORDER.filter(a => a !== step.ai);
         others.forEach((ai, i) => list.push({ ai, fast: true, brief: true, kind: "rebut", task: L.TASK.rebut(step.ai, i > 0) }));
         S.lead = Object.assign({}, S.lead, { turn: 0, needReply: true }); store.set("lead", S.lead);
         ui.sys("🗣 담당이 결론을 내서 반론 차례: " + others.map(a => L.LABEL[a]).join("·"));
       };
-      await runSteps(steps, { rid, ctrl, short, search, label: steps.length > 3 ? "토론" : "", after: leadAfter });
+      await runSteps(steps, Object.assign({ rid, ctrl, short, search, label: steps.length > 3 ? "토론" : attach && steps.length > 1 ? "첨부 읽기" : "", after: leadAfter },
+        attach ? { attach: attach.map(a => a.id), given: [] } : {}));
     }
 
     /* ---------- 아이디어 모드·보드 명령(M2.3 4단계) — 모두 runSteps(같은 여러 바퀴 장치)를 씀 ---------- */
@@ -573,6 +594,7 @@
       let k = 0;
       const run = { steps, k: 0, o: Object.assign({}, o, { rid: undefined, ctrl: undefined }), cid, rid, krw: Number(o.krw0) || 0 }; // 이어서 하면 멈추기 전 금액부터(Codex M2.3 3회 #4)
       S.run = run;
+      if (o.attach && o.label) setResume({ steps, o: run.o }); // 남은 차례가 하나여도(이어서 한 뒤 또 새로고침 — Codex M2.5 1회 #6) // 첨부 차례 도중 새로고침해도 '이어서'(F24) — 다 끝나면 지움
       try {
         if (L.contextFor(S.hist, S.summary, S.sumFail).need) await ensureSummary(rid, ctrl); // 필요할 때만 기다림
         for (k = 0; k < steps.length; k++) {
@@ -591,7 +613,8 @@
             const body = Object.assign({ action: "ask", ai, history: c.history, voice },
               c.summary ? { summary: c.summary } : {}, S.memo ? { memo: S.memo } : {},
               o.short ? { short: true } : {}, o.search ? { search: true } : {},
-              step.fast ? { fast: true } : {}, step.brief ? { brief: true } : {}, (t => t ? { task: t } : {})(withBoard(step.taskFn ? step.taskFn() : step.task)));
+              step.fast ? { fast: true } : {}, step.brief ? { brief: true } : {}, (t => t ? { task: t } : {})(withBoard(step.taskFn ? step.taskFn() : step.task)),
+              o.attach && !(o.given || []).includes(ai) ? { attach: o.attach } : {}); // 원본은 이 AI가 처음 읽을 때만(F7·F21)
             r = await call(body, { signal: ctrl ? ctrl.signal : undefined });
           } catch (e) {
             ui.removeSys(h);
@@ -600,8 +623,8 @@
           }
           ui.removeSys(h);
           if (rid !== S.rid) return answers; // 끊긴 뒤 늦게 온 답은 버림
-          if (r && r.notice) ui.sys("ℹ️ " + r.notice); // PC 구독 도구가 안 돼 API로 넘김(M2.4) — 받아들인 답의 안내만(Codex M2.4 테스트 U21)
-          if (r && r.via && ui.via) ui.via(ai, r.via, !!r.notice); // 받아들인 답만 금액 줄에(Codex M2.4 2회 B4: 중지한 옛 답이 금액 줄을 바꿈)
+          if (r && r.notice && !(run.notes = run.notes || {})[r.notice]) { run.notes[r.notice] = 1; ui.sys("ℹ️ " + r.notice); } // 같은 안내는 한 차례에 한 번(처음 쓰는 사람 점검) // PC 구독 도구가 안 돼 API로 넘김(M2.4) — 받아들인 답의 안내만(Codex M2.4 테스트 U21)
+          if (r && r.via && ui.via) ui.via(ai, r.via, !!r.notice && !r.att_api); // 첨부라 API로 간 것은 '구독 도구 안 됨'이 아님(M2.5) // 받아들인 답만 금액 줄에(Codex M2.4 2회 B4: 중지한 옛 답이 금액 줄을 바꿈)
           if (!r || r.error) {
             ui.sys("⚠️ " + ((r && r.error) || L.LABEL[ai] + " 오류") + (r && r.detail ? "\n(" + r.detail.slice(0, 200) + ")" : ""), true);
             if (voice && vgen === S.vgen) speak(ai, (r && r.say) || L.SAY[ai] + "는 답을 못 했어요.", rid); // 글로 요청한 답의 실패는 읽지 않음(Codex M2.1 1회 #4)
@@ -611,6 +634,7 @@
             }
             continue;
           }
+          if (o.attach && o.given && !o.given.includes(ai)) { o.given.push(ai); if (run.o.given !== o.given) run.o.given = o.given; if (o.label && S.resume && run.rid === S.rid) setResume({ steps: steps.slice(k + 1), o: Object.assign({}, run.o, { krw0: run.krw + ((r.cost && r.cost.krw) || 0) }) }); }
           if (r.cost && r.cost.krw > 0) run.krw += r.cost.krw; // 말풍선이 없는 답('더할 것 없음')도 실제 금액에 넣음(Codex M2.3 2회 #5)
           if (L.nothingToAdd && L.nothingToAdd(r.text)) { // 규칙 7: 소리 없이 작게만(M2.1). 기록에는 남김(다음 AI가 알게)
             S.hist.push({ speaker: ai, text: r.text, time: deps.now() }); save();
@@ -630,6 +654,7 @@
           if (voice && S.vmode !== "off" && vgen === S.vgen) speak(ai, step.kind === "idea3" ? r.text.replace(/^.*SCORE\s*\|.*$/gim, "") : r.text, rid, bubble); // 점수 줄은 읽지 않음 // 💬로 바꾼 뒤 도착한 답은(다시 🔊로 켰어도) 읽지 않음 — 🔊는 다음 AI부터
         }
         ui.order(orderText());
+        if (o.attach && o.label && rid === S.rid && S.resume) setResume(null); // 첨부 차례를 다 마침
         if (o.label && run.krw > 0) ui.sys("💰 " + o.label + " 실제 약 " + Math.round(run.krw).toLocaleString() + "원(가격표로 셈한 추정)"); // 여러 바퀴는 끝난 뒤 실제(Codex M2.3 1회 #9)
         return answers;
       } finally {
@@ -795,7 +820,7 @@
     }
 
     return {
-      init, micPress, handleInput, reset, setVoiceMode, toggleReply, setVoice, preview, onHidden, stopMeeting, setUserLabel, setChatPrefs, runSteps,
+      init, micPress, handleInput, canTake: () => !busy() || S.pending.length < 3, reset, setVoiceMode, toggleReply, setVoice, preview, onHidden, stopMeeting, setUserLabel, setChatPrefs, runSteps,
       boardButton, loadBoard, linkMeetings, pushBoard, listBoards, openBoard,
       label: k => LABEL[k],
       get state() { return S; },
