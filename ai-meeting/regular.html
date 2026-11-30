@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d1d1f">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>AI 회의방 · 정기 회의</title>
+<style>
+:root{--bg:#f4f2ee;--card:#fff;--ink:#1d1d1f;--muted:#706d66;--line:#e3e0d9;--accent:#2f5bea;
+--claude:#c96442;--gpt:#10a37f;--gemini:#6d4ee8;--warn:#b54708;--warnbg:#fff4e5;--bad:#d92d20;--ok:#067647}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--card:#1f1f22;--ink:#f2f1ee;--muted:#a19e96;--line:#333338;--warnbg:#3a2a12;--warn:#f5b35b}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.55 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 12px 8px;display:flex;gap:8px;align-items:center}
+header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+a{color:var(--accent)}
+.hb,button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:7px 12px;font:inherit;font-size:14px;min-height:40px;cursor:pointer}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.notice{background:var(--warnbg);color:var(--warn);font-size:13px;padding:8px 14px}
+main{max-width:980px;margin:0 auto;padding:12px 12px 80px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.card h2{font-size:16px;margin:0 0 10px}
+.card h3{font-size:15px;margin:14px 0 6px}
+.muted{color:var(--muted);font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.list{list-style:none;margin:0;padding:0}
+.list li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.list li:last-child{border-bottom:0}
+.pill{display:inline-block;font-size:12px;border-radius:999px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.pill.warn{color:var(--warn);border-color:var(--warn)}
+.pill.bad{color:var(--bad);border-color:var(--bad)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+textarea{min-height:70px;resize:vertical}
+input[type=checkbox]{width:auto}
+.turns{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.turn{border:1px solid var(--line);border-left:4px solid var(--c,#888);border-radius:12px;padding:10px;background:var(--bg)}
+.turn .who{font-weight:700;color:var(--c);font-size:14px}
+.turn .txt{white-space:pre-wrap;word-break:break-word;font-size:14.5px;margin-top:6px}
+.turn.fail{border-left-color:var(--bad)}
+.claude{--c:var(--claude)}.gpt{--c:var(--gpt)}.gemini{--c:var(--gemini)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--line);padding:6px;vertical-align:top;text-align:left}
+td input,td textarea{min-height:0;padding:6px;font-size:14px}
+.scroll{overflow-x:auto}
+.flag{color:var(--warn);font-size:12px;font-weight:700}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.err{color:var(--bad);white-space:pre-wrap}
+.big{font-size:22px;font-weight:700}
+/* 휴대폰: 손가락으로 누르기 쉬운 버튼, 설계서 글 상자는 화면 절반 이상 (M2) */
+@media (max-width:600px){button,.hb{min-height:48px;font-size:15px;padding:8px 14px}#dText{min-height:52vh}main{padding:8px 8px 80px}.card{padding:12px}}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90vw}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">📅 정기 회의</h1>
+  <a class="hb" href="#/home" style="text-decoration:none">첫 화면</a>
+  <a class="hb" href="index.html" style="text-decoration:none" title="음성 회의">🎤</a>
+</header>
+<div class="notice" role="note">다른 사람의 개인정보, 비밀번호, 계약 내용은 넣지 마세요. 회의 자료는 참여 AI 회사(Anthropic·OpenAI·Google)로 보내져요.</div>
+<div class="notice" id="kakao" role="note" style="display:none">카카오톡 안에서는 홈 화면 추가가 안 돼요. 오른쪽 위 ⋮ → <b>다른 브라우저로 열기 → Chrome</b> (메뉴가 없으면 링크를 복사해 크롬 주소창에 붙여 넣기)</div>
+<script>if (/KAKAOTALK/i.test(navigator.userAgent)) document.getElementById("kakao").style.display = "block";</script>
+<main id="view" aria-live="polite"><p class="muted">불러오는 중…</p></main>
+<div id="toast" role="status"></div>
+<script src="logic.js"></script>
+<script src="rpc.js"></script>
+<script src="regular-logic.js"></script>
+<script src="regular-app.js"></script>
+</body>
+</html>
