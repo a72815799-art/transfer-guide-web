@@ -18,7 +18,9 @@
       if (!store.set("cfg", cfg)) setupMsg = "이 브라우저에 접속 설정을 저장하지 못했어요(저장 공간 부족·시크릿 창). 다음에는 링크로 다시 들어와야 해요.";
     } else if (fromHash && fromHash.error) setupMsg = fromHash.error;
     // 접속 설정(#api=…&t=…)만 주소창에서 지움 — 회의 주소(#/meeting/…)는 남겨 새로고침해도 같은 회의로 (M2 계획 (6)-12 10번)
-    if (fromHash) { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* 무시 */ } }
+    // 단, 카카오톡 안에서는 지우지 않음 — 카카오톡 '다른 브라우저로 열기'가 지금 주소를 크롬으로 넘기므로, 지우면 크롬에 코드가 안 감(2026-12-01 실제로 겪음)
+    const inKakao = /KAKAOTALK/i.test((root.navigator && root.navigator.userAgent) || "");
+    if (fromHash && !inKakao) { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* 무시 */ } }
     if (!cfg) { const c = store.get("cfg", null); if (c && L.validApi(c.api) && c.t) cfg = c; }
   }
 
