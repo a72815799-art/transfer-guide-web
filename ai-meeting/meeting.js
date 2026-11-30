@@ -57,7 +57,7 @@
         warnOnce("storage", "이 브라우저의 저장 공간이 가득 찼어요. 새로고침하면 최근 대화가 사라질 수 있으니, 지금 '회의록 저장'을 눌러 파일로 남긴 뒤 '새 회의'로 시작해 주세요.");
     };
     const orderText = () => "다음 순서: " + L.rotated(S.round).map(a => L.LABEL[a]).join(" → ") + " · 이름을 부르면 그 AI만 답해요";
-    function add(h) { S.hist.push(h); save(); ui.bubble(h); }
+    function add(h) { S.hist.push(h); save(); return ui.bubble(h); }
     function setUserLabel(name) { if (name) LABEL.user = name; }
 
     /* ---------- 상태 표시 ---------- */
@@ -74,9 +74,9 @@
       S.current = null; S.playing = false;
     }
 
-    function speak(ai, text, rid) {
+    function speak(ai, text, rid, bubble) {
       if (S.vmode === "off" || !text) return;
-      const item = { ai, text, rid, audio: null };
+      const item = { ai, text, rid, audio: null, bubble }; // bubble: 소리를 못 내면 표시할 말풍선(M2.1)
       if (S.vmode === "ai") {
         if (!S.ttsCtrl && typeof AbortController !== "undefined") S.ttsCtrl = new AbortController();
         const signal = S.ttsCtrl ? S.ttsCtrl.signal : undefined;
@@ -127,8 +127,9 @@
           S.current = deps.sayBasic(it.ai, L.SAY[it.ai] + ". " + L.cleanForSpeech(it.text));
           await S.current.promise;
         } catch (e) {
-          if (g !== S.gen) return;
+          if (g !== S.gen) return; // 사용자가 끊었거나 끔 → 표시 안 함
           warnOnce("basic", "기본 목소리도 쓸 수 없어요" + (e && e.message ? " (" + e.message + ")" : "") + ". 글로만 보여 드릴게요.");
+          if (it.bubble && ui.noSound) ui.noSound(it.bubble); // AI 목소리·기본 목소리 둘 다 실패한 답에만(M2.1)
         }
       }
       if (g !== S.gen) return;
@@ -265,7 +266,7 @@
       add({ speaker: "user", text, time: deps.now() });
       let order = L.targets(text);
       if (!order.length) { order = L.rotated(S.round); S.round++; save(); }
-      const voice = S.hands || S.vmode !== "off";
+      const short = !!(L.shortAsk && L.shortAsk(text)); // 진행자가 짧은 답을 시킴 → 서버가 최대 길이를 작게(M2.1)
       S.thinking = true;
       try {
         for (const ai of order) {
@@ -273,8 +274,10 @@
           const h = ui.sys(L.LABEL[ai] + " 생각 중…");
           if (!S.playing) ui.status("think", L.LABEL[ai] + " 생각 중…", "", ai);
           let r;
+          // 답 방식은 AI 한 명 단위: 이 AI에게 요청하기 직전의 'AI 답' 설정으로 말투·읽기를 정함(🔊 켜기는 다음 AI부터) (M2.1)
+          const voice = S.vmode !== "off", vgen = S.vgen; // vgen: 이 요청 뒤에 💬로 바꾼 적이 있는지
           try {
-            r = await deps.api({ action: "ask", ai, history: recent(S.hist), voice }, { signal: ctrl ? ctrl.signal : undefined });
+            r = await deps.api(Object.assign({ action: "ask", ai, history: recent(S.hist), voice }, short ? { short: true } : {}), { signal: ctrl ? ctrl.signal : undefined });
           } catch (e) {
             ui.removeSys(h);
             if (rid !== S.rid || (e && e.name === "AbortError")) return;
@@ -284,11 +287,16 @@
           if (rid !== S.rid) return; // 끊긴 뒤 늦게 온 답은 버림
           if (!r || r.error) {
             ui.sys("⚠️ " + ((r && r.error) || L.LABEL[ai] + " 오류") + (r && r.detail ? "\n(" + r.detail.slice(0, 200) + ")" : ""), true);
-            speak(ai, (r && r.say) || L.SAY[ai] + "는 답을 못 했어요.", rid);
+            if (voice && vgen === S.vgen) speak(ai, (r && r.say) || L.SAY[ai] + "는 답을 못 했어요.", rid); // 글로 요청한 답의 실패는 읽지 않음(Codex M2.1 1회 #4)
             continue;
           }
-          add({ speaker: ai, text: r.text, time: deps.now() });
-          speak(ai, r.text, rid);
+          if (L.nothingToAdd && L.nothingToAdd(r.text)) { // 규칙 7: 소리 없이 작게만(M2.1). 기록에는 남김(다음 AI가 알게)
+            S.hist.push({ speaker: ai, text: r.text, time: deps.now() }); save();
+            ui.sys("(" + L.LABEL[ai] + ": 더할 것 없음)");
+            continue;
+          }
+          const bubble = add({ speaker: ai, text: r.text, time: deps.now() });
+          if (voice && S.vmode !== "off" && vgen === S.vgen) speak(ai, r.text, rid, bubble); // 💬로 바꾼 뒤 도착한 답은(다시 🔊로 켰어도) 읽지 않음 — 🔊는 다음 AI부터
         }
         ui.order(orderText());
       } finally {
@@ -349,8 +357,17 @@
     }
     function setVoiceMode(m) {
       if (!["ai", "basic", "off"].includes(m)) return;
+      if (m === "off" && S.vmode !== "off") { S.vgen = (S.vgen || 0) + 1; store.set("lastvmode", S.vmode); } // 설정 창으로 꺼도 끄기 전 소리 방식을 기억(Codex M2.1 3회 #3)
       S.vmode = m; store.set("vmode", m);
-      if (m === "off") { stopSpeak(); afterIdle(); }
+      if (m !== "off") store.set("lastvmode", m); // 💬→🔊 때 되돌릴 소리 방식
+      if (m === "off") { stopSpeak(); afterIdle(); } // 💬: 지금 소리와 대기 중 소리를 바로 끔
+      if (ui.replyMode) ui.replyMode(m);
+    }
+    /** 'AI 답' 버튼: 🔊 음성 ↔ 💬 글 (M2.1) */
+    function toggleReply() {
+      if (S.vmode !== "off") store.set("lastvmode", S.vmode); // 예전부터 쓰던 소리 방식(예: 기본 목소리)도 기억
+      setVoiceMode(S.vmode === "off" ? store.get("lastvmode", "ai") : "off");
+      return S.vmode;
     }
     function setVoice(ai, v) { S.voices[ai] = v; store.set("voices", S.voices); }
     function preview(ai) {
@@ -365,13 +382,17 @@
     }
 
     function init() {
-      if (S.hist.length) S.hist.forEach(h => ui.bubble(h)); else ui.intro();
+      if (S.hist.length) S.hist.forEach(h => { // 다시 열 때도 '더할 것 없음'은 작은 표시로(Codex M2.1 1회 #6)
+        if (h.speaker !== "user" && L.LABEL[h.speaker] && L.nothingToAdd && L.nothingToAdd(h.text)) ui.sys("(" + L.LABEL[h.speaker] + ": 더할 것 없음)");
+        else ui.bubble(h);
+      }); else ui.intro();
+      if (ui.replyMode) ui.replyMode(S.vmode);
       ui.order(orderText());
       idleStatus();
     }
 
     return {
-      init, micPress, handleInput, reset, setVoiceMode, setVoice, preview, onHidden, stopMeeting, setUserLabel,
+      init, micPress, handleInput, reset, setVoiceMode, toggleReply, setVoice, preview, onHidden, stopMeeting, setUserLabel,
       label: k => LABEL[k],
       get state() { return S; },
     };

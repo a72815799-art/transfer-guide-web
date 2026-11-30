@@ -78,21 +78,27 @@
           const part = list[i++];
           let fired = false; // 조각 하나의 끝 처리는 한 번만 (브라우저 이벤트와 감시 타이머 중 먼저 온 것)
           const advance = () => { if (fired) return; fired = true; clearT(guard); next(); };
+          let started = false; // 이 조각이 실제로 소리를 냈는지(onstart 또는 onend가 옴)
           const u = new env.Utterance(part);
           const tune = TUNE[ai] || TUNE.claude;
           u.lang = "ko-KR"; u.pitch = tune.pitch; u.rate = tune.rate;
           if (koVoices.length) u.voice = koVoices[0];
           env.keep && env.keep(u); // 크롬이 중간에 지우지 않게 붙잡아 둠
-          u.onend = advance;
+          u.onstart = () => { started = true; };
+          u.onend = () => { started = true; advance(); };
           u.onerror = e => {
             if (fired) return;
             if (e && e.error && e.error !== "interrupted" && e.error !== "canceled") { fired = true; fin(false, new Error(e.error)); }
+            else if (!started && !done) { fired = true; fin(false, new Error("기본 목소리가 시작 전에 취소됐어요")); } // 사용자가 끊은 게 아닌데 시작도 못 함(Codex M2.1 2회 #3)
             else advance();
           };
           clearT(guard);
           guard = setT(() => { // onend가 안 오면: 지금 조각을 멈추고 다음으로
             if (fired) return;
+            const silent = !started; // 취소가 onend를 부를 수 있어 먼저 봄
+            if (silent) fired = true;
             try { synth.cancel(); } catch (e) { /* 무시 */ }
+            if (silent) { fin(false, new Error("기본 목소리가 시작되지 않았어요")); return; } // 시작도 끝도 없이 멈춤 = 소리 못 냄(Codex M2.1 1회 #5)
             advance();
           }, 4000 + part.length * 160);
           synth.speak(u);

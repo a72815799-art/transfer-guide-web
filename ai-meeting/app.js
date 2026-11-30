@@ -44,6 +44,12 @@
       if (r.summaryOk === false) ui.sys("요약이 실패했거나 일부 항목이 빠졌어요. 전체 대화는 저장했어요.", true);
     },
     clear() { log.innerHTML = ""; },
+    replyMode(m) { const b = $("replyBtn"); if (b) b.textContent = m === "off" ? "AI 답: 💬 글" : "AI 답: 🔊 음성"; }, // M2.1
+    noSound(bubble) { // 소리를 못 낸 답 표시(M2.1)
+      if (!bubble || !bubble.appendChild || bubble.querySelector && bubble.querySelector(".nosound")) return;
+      const s = document.createElement("div"); s.className = "nosound"; s.textContent = "🔇 소리를 못 냈어요";
+      bubble.appendChild(s);
+    },
     textMode() { $("typeRow").classList.add("on"); input.focus(); },
     intro() {
       ui.sys("🎤를 한 번 누르고 회의 주제를 말해 보세요.\n세 AI가 매번 순서를 바꿔 가며 소리로 답하고, 끝나면 다시 듣기 상태가 돼요.\n\"제미나이, ~\"처럼 이름을 부르면 그 AI만 답해요.\n\"회의록 저장\" · \"회의 끝\"도 말로 할 수 있어요. AI가 말할 때 🎤를 누르면 끊고 바로 말할 수 있어요.");
@@ -110,6 +116,7 @@
   $("setClose").onclick = () => $("setPanel").classList.remove("on");
   $("setPanel").addEventListener("click", e => { if (e.target === $("setPanel")) $("setPanel").classList.remove("on"); });
   $("vmode").onchange = e => meeting.setVoiceMode(e.target.value);
+  $("replyBtn").onclick = () => { const m = meeting.toggleReply(); ui.sys(m === "off" ? "이제 AI가 글로만 답해요." : "이제 AI가 소리로도 답해요(다음 AI부터)."); };
   for (const ai of L.ORDER) $("v_" + ai).onchange = e => meeting.setVoice(ai, e.target.value);
   document.querySelectorAll("[data-preview]").forEach(b => b.onclick = () => meeting.preview(b.dataset.preview));
   $("cfgClear").onclick = () => {

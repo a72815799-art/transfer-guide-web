@@ -42,20 +42,53 @@
     const ats = low.match(/@[^\s,.!?]+/g) || [];
     for (const m of ats) {
       const w = m.slice(1);
-      for (const k of ORDER) if (ALIAS[k].some(a => w.startsWith(a)) && !out.includes(k)) out.push(k);
+      for (const k of ORDER) if (ALIAS[k].some(a => w.startsWith(a) && !(/[a-z0-9]$/.test(a) && /[a-z0-9]/.test(w[a.length] || ""))) && !out.includes(k)) out.push(k); // '@geminify'는 아님(Codex M2.1 3회 #2)
     }
     if (out.length) return out;
     let s = low.replace(/^[\s"'“‘(\[]+/, "");
     s = s.replace(/^(자|그럼|그러면|음+|어+|저기|야)[\s,]+/, "");
     for (let i = 0; i < 3; i++) {
       const m = matchName(s);
-      if (!m) break;
+      if (!m || /^\s*(이\s*)?만\s*(큼|빼|말고|제외)/.test(m.rest)) break; // "GPT 만큼 답해"·"GPT 만 빼고"는 지목 아님(Codex M2.1 2회 #2·3회 #2)
       if (!out.includes(m.ai)) out.push(m.ai);
       const j = m.rest.match(JOIN);
       if (!j) break;
       s = m.rest.slice(j[0].length);
     }
-    return out;
+    if (out.length) return out;
+    return onlyTarget(low); // M2.1: 문장 안의 "○○만"
+  }
+
+  /** "이번엔 GPT만 말해 봐"처럼 이름 하나 + "만"(뒤에 빼고·말고·제외가 없을 때)이면 그 AI 하나. 이름이 둘 이상이면 지목 안 함(모두). */
+  function onlyTarget(low) {
+    const found = new Set();
+    let only = null;
+    for (const k of ORDER) {
+      for (const a of ALIAS[k]) {
+        if (STRICT[a]) continue; // '클라우드' 같은 일반 단어는 이 규칙에 쓰지 않음
+        let i = low.indexOf(a);
+        while (i >= 0) {
+          const after = low[i + a.length] || "";
+          if ((i > 0 && /[a-z0-9]/.test(low[i - 1])) || (/[a-z0-9]$/.test(a) && /[a-z0-9]/.test(after))) { i = low.indexOf(a, i + a.length); continue; } // 'mygpt'·'geminify'처럼 다른 낱말 속은 이름 아님(Codex M2.1 테스트·2회 #2)
+          found.add(k);
+          const rest = low.slice(i + a.length);
+          if (/^(이)?\s*만(?!큼|약|일|원|족|나|날)/.test(rest) && !/^(이)?\s*만\s*(빼|말고|제외)/.test(rest)) only = only === null || only === k ? k : "여럿";
+          i = low.indexOf(a, i + a.length);
+        }
+      }
+    }
+    return only && only !== "여럿" && found.size === 1 ? [only] : [];
+  }
+
+  /** 진행자가 짧은 답을 시킴("네라고만", "한 단어로", "한 줄로", "한마디로", "예/아니오로만") — 서버가 최대 길이를 작게 잡음(M2.1) */
+  function shortAsk(text) {
+    const t = String(text || "").replace(/[\s\/·,]+/g, ""); // "예/아니오로만"도
+    return /(라고만|이라고만|로만대답|로만답|한단어로|한마디로|한마디만|한줄로|한줄만|짧게한마디|예아니오로|예나아니오로|네아니오로)/.test(t);
+  }
+
+  /** AI 답이 "더할 것 없습니다"뿐인지(규칙 7) — 소리로 읽지 않고 작게만 보여 줌(M2.1) */
+  function nothingToAdd(text) {
+    return /^더할\s*것\s*없습니다\s*\.?$/.test(String(text || "").trim()); // 계획대로 "더할 것 없습니다"만(공백·마침표 무시) (Codex M2.1 3회 #4)
   }
 
   /** 라운드 번호 → 이번 순서 (0: Claude→GPT→Gemini, 1: GPT→Gemini→Claude, …) */
@@ -117,5 +150,5 @@
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
 
-  return { ORDER, LABEL, SAY, ALIAS, targets, rotated, command, cleanForSpeech, chunks, parseHashConfig, validApi, hhmm };
+  return { ORDER, LABEL, SAY, ALIAS, targets, rotated, command, cleanForSpeech, chunks, parseHashConfig, validApi, hhmm, shortAsk, nothingToAdd };
 });
