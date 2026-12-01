@@ -175,15 +175,16 @@ textarea{flex:1;resize:none;height:46px;border:1px solid var(--line);border-radi
     <div class="vrow"><input id="chatCap" type="number" min="0" max="100000" step="100" inputmode="numeric"><button class="chip" id="chatCapSave">저장</button></div>
     <div class="hint" id="chatCapInfo">금액은 가격표로 계산한 추정이에요.</div>
     <div id="subSet">
-      <label>AI 부르는 방법 (PC만) — 구독·무료 도구를 쓰면 0원</label>
+      <label>AI 부르는 방법 (PC만) — 구독 도구를 쓰면 0원</label>
       <div class="vrow"><span class="sl">Claude</span><select id="s_claude"><option value="auto">자동 (구독 먼저, 안 되면 API)</option><option value="sub">구독만</option><option value="api">API만</option></select></div>
       <div class="vrow"><span class="sl">GPT</span><select id="s_gpt"><option value="default">기본 (바꾸는 날 전엔 자동, 그날부터 API)</option><option value="auto">자동 (구독 먼저, 안 되면 API)</option><option value="sub">구독만</option><option value="api">API만</option></select></div>
-      <div class="vrow"><span class="sl">Gemini</span><select id="s_gemini"><option value="auto">자동 (무료 먼저, 안 되면 API)</option><option value="sub">무료만</option><option value="api">API만</option></select></div>
+      <div class="vrow"><span class="sl">Gemini</span><select id="s_gemini" disabled><option value="api">API만</option></select></div>
+      <div class="hint" id="geminiNote">Gemini: 구글이 개인 무료 사용을 끝내 API로 불러요.</div>
       <label for="gptApiFrom">GPT를 API로 바꾸는 날 (이날부터 GPT 기본은 API — 직접 고른 값은 그대로)</label>
       <input id="gptApiFrom" type="date">
       <div class="actions"><button class="chip" id="subSave">저장</button><button class="chip" id="subCheck">도구 확인 (0원)</button></div>
       <div class="hint" id="subResult" aria-live="polite"></div>
-      <div class="hint" id="subInfo">구독: Claude는 claude(월 크레딧), GPT는 codex(Codex 검토와 한도를 같이 씀), Gemini는 Gemini CLI(구글 개인 계정 무료).</div>
+      <div class="hint" id="subInfo">구독: Claude는 claude(월 크레딧), GPT는 codex(Codex 검토와 한도를 같이 씀).</div>
     </div>
     <div class="hint" id="subWeb">이 화면(웹)은 AI를 API로 불러요. 구독 도구는 PC 회의방에서만 써요.</div>
     <div id="webSet">

@@ -460,7 +460,7 @@
     try {
       const r = await R.api({ action: "subs.status" }, {});
       if (r.error) throw new Error(r.error);
-      $("subResult").textContent = L.ORDER.map(ai => { const t = r.tools[ai] || {}; return (t.installed ? "✅ " : "❌ ") + L.LABEL[ai] + ": " + (t.text || ""); }).join(" / ")
+      $("subResult").textContent = L.ORDER.map(ai => { const t = r.tools[ai] || {}; return (t.api_only ? "➖ " : t.installed ? "✅ " : "❌ ") + L.LABEL[ai] + ": " + (t.text || ""); }).join(" / ")
         + " (AI에게 묻지 않고 설치·로그인만 확인했어요, 0원)";
     } catch (e) { $("subResult").textContent = "확인하지 못했어요: " + e.message; }
     finally { subChecking = false; $("subCheck").disabled = false; }
