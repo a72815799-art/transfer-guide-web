@@ -1272,11 +1272,13 @@ footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px
       const ref = u.guide.status !== '2027 확정';
       for (const sc of u.schedules || []) {
         if (!['필기', '면접', '실기'].includes(sc.kind)) continue;
-        items.push({ u, sc, ref, day: sc.start.slice(0, 10), time: sc.start.length > 10 ? sc.start.slice(11, 16) : null });
+        const day = sc.start.slice(0, 10);
+        if (s.hidePast && TG.dday(day, today()) < 0) continue; // '지난 일정 숨기기'를 함께 따른다
+        items.push({ u, sc, ref, day, time: sc.start.length > 10 ? sc.start.slice(11, 16) : null });
       }
     }
     if (!items.length) {
-      return `<div class="panel"><h3 style="margin-top:0">시험 일정표</h3><div class="empty">${s.favOnly ? '찜한 대학에 시험 일정이 없습니다. 검색 결과에서 ☆를 눌러 가고 싶은 학교를 찜하세요.' : '시험 일정이 없습니다.'}</div></div>`;
+      return `<div class="panel"><h3 style="margin-top:0">시험 일정표</h3><div class="empty">${s.favOnly ? '찜한 대학에 남은 시험 일정이 없습니다. 검색 결과에서 ☆를 눌러 가고 싶은 학교를 찜하세요.' : '남은 시험 일정이 없습니다.'}${s.hidePast ? ' (지난 일정은 숨겨져 있습니다)' : ''}</div></div>`;
     }
     items.sort((a, b) => a.day.localeCompare(b.day) || (a.time || '99:99').localeCompare(b.time || '99:99') || a.u.name.localeCompare(b.u.name, 'ko'));
     const days = [];
